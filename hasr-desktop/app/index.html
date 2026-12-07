@@ -1733,7 +1733,7 @@ function supaStore() {
         [...known[k].keys()].forEach((c) => { if (!seen.has(c) && !pendHas(TB[k], c)) { known[k].delete(c); if (cbs[k]) cbs[k]('removed', splitKey(c)); } });
       }
       const st = await sb('/rest/v1/hasr_settings?select=data&key=eq.main'); if (st && st[0] && cbSet) cbSet(st[0].data);
-      lsSet(K_CACHE, cache); showStatus(false); renderAll();
+      lsSet(K_CACHE, cache); idbDo('readwrite', (os) => os.put(cache, 'cache:main')).then(() => lsSet(K_CACHE, null)).catch(() => {}); showStatus(false); renderAll();
     } catch (e) { showStatus(e.status ? false : true); if (e.status && e.status !== 401) setStatus('bad', 'خطأ من السيرفر (' + e.status + ')'); }
     busy = false;
   }
@@ -1765,6 +1765,7 @@ function supaStore() {
     subscribeCatalog(cb) { cbs.catalog = cb; return () => {}; },
     subscribe(cb) {
       cbs.items = cb; const cache = lsGet(K_CACHE, null);
+      if (!cache) idbDo('readonly', (os) => os.get('cache:main')).then((c) => { if (c && !known.items.size) { ['items', 'catalog'].forEach((k) => (c[k] || []).forEach((d) => { if (cbs[k]) cbs[k]('added', d); })); renderAll(); } }).catch(() => {});
       if (cache) { ['items', 'catalog'].forEach((k) => (cache[k] || []).forEach((d) => { if (cbs[k]) cbs[k]('added', d); })); renderAll(); }
       showStatus(false); flush().then(pull); clearInterval(timer); timer = setInterval(() => { flush().then(pull); }, 20000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) flush().then(pull); }); window.addEventListener('online', () => flush().then(pull));
@@ -2227,12 +2228,14 @@ async function peDoImport() {
   } catch (e) { btn.disabled = false; btn.textContent = 'استيراد'; err.textContent = 'تعذر الرفع — الاستيراد للأدمن بس وبحاجة اتصال.'; err.hidden = false; }
 }
 /* ----- مستندات المشروع (PDF) ----- */
-const DOC_KINDS = { boq: 'مقايسة معتمدة', order: 'أمر إسناد', ipc: 'مستخلص', other: 'مستند آخر' };
+const DOC_KINDS = { boq: 'مقايسة (PDF)', order: 'أمر إسناد', ipc: 'مستخلص معتمد (بعد المراجعة)', diff: 'كراسة فروق معتمدة', other: 'مستند آخر' };
+const offSet = new Set();
+async function offLoad() { try { const db = await idb(); const rq = db.transaction('f').objectStore('f').getAllKeys(); rq.onsuccess = () => { rq.result.forEach((k) => { if (String(k).indexOf('c/') === 0) offSet.add(String(k).slice(2)); }); if (pe.view === 'docs' && !offSet.done) { offSet.done = 1; renderPE(); } }; } catch (e) {} }
 const idb = () => new Promise((res, rej) => { const r = indexedDB.open('hasr-docs', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const idbDo = async (mode, fn) => { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('f', mode), rq = fn(tx.objectStore('f')); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); }); };
 const docsOf = () => [...cat.values()].filter((d) => d.pdoc === curPid).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 function renderDocs(el) {
-  const ds = docsOf(), fmtS = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'), online = store && store.kind === 'supa';
+  offLoad(); const dsAll = docsOf(), ds = pe.dk ? dsAll.filter((d) => d.kind === pe.dk) : dsAll, fmtS = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'), online = store && store.kind === 'supa';
   el.innerHTML = peHead('📄 مستندات المشروع') + `<div class="sh-body"><p class="note">${esc(CUR.name)}</p>
     ${isAdmin ? `<div class="inputs"><div><label class="f" for="pd-kind">نوع المستند</label><select id="pd-kind">${Object.keys(DOC_KINDS).map((k) => `<option value="${k}">${DOC_KINDS[k]}</option>`).join('')}</select></div>
       <div><label class="f" for="pd-ref">أمر الإسناد المرتبط (اختياري)</label><select id="pd-ref"><option value="">—</option>${ORDERS.map((o) => `<option>${esc(o)}</option>`).join('')}</select></div>
@@ -2240,11 +2243,19 @@ function renderDocs(el) {
       <div style="grid-column:1/-1"><input type="file" id="pd-file" accept="application/pdf,.pdf"></div></div>
       <div class="acts"><button type="button" class="primary" data-pe="upload">⬆ رفع المستند</button></div>
       ${online ? '<p class="note">بيتحفظ أونلاين مع المشروع ويقدر يشوفه أي مستخدم مصرّح له (حد أقصى 12 ميجا للملف).</p>' : '<p class="note">الملف هيتحفظ على هذا الجهاز فقط (مفيش ربط أونلاين).</p>'}<div class="msg" id="pe-err" hidden></div>` : ''}
+    <div class="acts" style="flex-wrap:wrap"><button type="button" class="small ${pe.dk ? 'ghost' : ''}" data-pe="dk" data-k="">الكل (${dsAll.length})</button>${Object.keys(DOC_KINDS).map((k) => `<button type="button" class="small ${pe.dk === k ? '' : 'ghost'}" data-pe="dk" data-k="${k}">${DOC_KINDS[k]} (${dsAll.filter((d) => d.kind === k).length})</button>`).join('')}</div>
+    ${online && dsAll.some((d) => !d.local && !offSet.has(d.fid)) ? '<div class="acts"><button type="button" class="small" data-pe="dall">⬇ تنزيل كل المستندات للاستخدام بدون إنترنت</button></div>' : ''}
     <h4 style="margin:14px 0 8px">المستندات (${ds.length})</h4>
-    ${ds.map((d) => `<div class="prow"><div class="pdi"><b>${esc(d.name)}</b><span class="note">${DOC_KINDS[d.kind] || ''}${d.ref ? ' · ' + esc(d.ref) : ''} · ${fmtS(d.size || 0)} · ${fmtD(d.at)}${d.local ? ' · على هذا الجهاز' : ''}</span></div><button type="button" class="small" data-pe="dview" data-c="${esc(d.code)}">فتح</button>${isAdmin ? `<button type="button" class="small ghost danger" data-pe="ddel" data-c="${esc(d.code)}">✕</button>` : ''}</div>`).join('') || '<div class="empty-state">مفيش مستندات مرفوعة لسه.</div>'}</div>`;
+    ${ds.map((d) => `<div class="prow"><div class="pdi"><b>${esc(d.name)}</b><span class="note">${DOC_KINDS[d.kind] || ''}${d.ref ? ' · ' + esc(d.ref) : ''} · ${fmtS(d.size || 0)} · ${fmtD(d.at)}${d.local ? ' · على هذا الجهاز' : offSet.has(d.fid) ? ' · ✓ متاح بدون نت' : ''}</span></div><button type="button" class="small" data-pe="dview" data-c="${esc(d.code)}">فتح</button>${isAdmin ? `<button type="button" class="small ghost danger" data-pe="ddel" data-c="${esc(d.code)}">✕</button>` : ''}</div>`).join('') || '<div class="empty-state">مفيش مستندات مرفوعة لسه.</div>'}</div>`;
 }
 const b64ToBlob = (parts) => { const bin = atob(parts.join('')), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: 'application/pdf' }); };
 async function pdfBlob(d) {
+  if (!d.local) { try { const c = await idbDo('readonly', (os) => os.get('c/' + d.fid)); if (c) return c; } catch (e) {} }
+  const b = await pdfBlob0(d);
+  if (!d.local) { try { await idbDo('readwrite', (os) => os.put(b, 'c/' + d.fid)); offSet.add(d.fid); } catch (e) {} }
+  return b;
+}
+async function pdfBlob0(d) {
   if (d.local) { const b = await idbDo('readonly', (os) => os.get(d.path)); if (!b) throw new Error('missing'); return b; }
   const rows = await sb('/rest/v1/hasr_catalog?select=code,data&code=like.' + encodeURIComponent('PDFC-' + d.fid + '-*') + '&order=code&limit=1000');
   if (!rows || !rows.length) throw new Error('missing'); return b64ToBlob(rows.map((r) => r.data.d));
@@ -2303,6 +2314,8 @@ $('projEd').addEventListener('click', async (ev) => {
     try { for (const o of [...cat.values()]) if (o.chunk === curPid || o.pdoc === curPid || (o.pid || 'sd') === curPid && curPid !== 'sd') { await store.delCat(o.chunk || o.pdoc ? o.code : docId(curPid, o.code)); cat.delete(ck(o)); } await store.delCat('PROJ-' + curPid); cat.delete('PROJ-' + curPid); } catch (e) { toast('تعذر الحذف'); return; }
     closePE(); switchProject('sd'); toast('اتحذف المشروع'); }
   else if (a === 'upload') await peUpload();
+  else if (a === 'dk') { pe.dk = b.dataset.k; renderPE(); }
+  else if (a === 'dall') { const L = docsOf().filter((d) => !d.local && !offSet.has(d.fid)); let n = 0; for (const d of L) { toast('تنزيل ' + (++n) + '/' + L.length + '…'); try { await pdfBlob(d); } catch (e) { toast('تعذر تنزيل «' + d.name + '» — تأكد من الاتصال'); break; } } renderPE(); toast('خلص التنزيل ✓'); }
   else if (a === 'dview') await peViewDoc(b.dataset.c);
   else if (a === 'ddel') await peDelDoc(b.dataset.c);
 });
@@ -4015,7 +4028,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.07-1549';
+const HASR_WEB_VER = '2026.12.07-1753';
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
