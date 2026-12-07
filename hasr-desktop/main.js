@@ -20,8 +20,7 @@ async function refreshCache() {
   } catch (e) { /* offline: use cache or bundled copy */ }
 }
 
-async function createWindow() {
-  await refreshCache();
+function createWindow() {
   const win = new BrowserWindow({
     width: 1400, height: 900, show: false, autoHideMenuBar: true,
     title: 'المكتب الفني', icon: path.join(__dirname, 'build', 'icon.ico'),
@@ -34,6 +33,8 @@ async function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); } });
   const f = fs.existsSync(cached()) ? cached() : bundled;
   win.loadFile(f).catch(() => win.loadFile(bundled));
+  /* التحديث في الخلفية بعد ما الشاشة تفتح (بيتطبق في الفتحة الجاية) */
+  setTimeout(() => { refreshCache(); }, 4000);
   win.webContents.on('before-input-event', (e, i) => {
     if (i.type === 'keyDown' && (i.key === 'F5' || (i.control && i.key.toLowerCase() === 'r'))) { win.reload(); e.preventDefault(); }
     if (i.type === 'keyDown' && i.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }

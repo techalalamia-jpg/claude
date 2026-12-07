@@ -924,7 +924,7 @@ table.mini.hist tr.cur td { background: var(--brass-soft) !important; }
     <section id="tabCat" hidden>
       <div class="fltrow">
         <div class="grow combo"><label class="f" for="catQ">بحث في المقايسة (كود / رقم بند / جزء من البيان)</label><input type="text" id="catQ" autocomplete="off" placeholder="مثال: بياض، مروحة، A-019" role="combobox" aria-expanded="false"><ul class="pop" id="catQPop" role="listbox" hidden></ul></div>
-        <div><label class="f" for="catOrder">أمر الإسناد</label><select id="catOrder"></select></div><div><label class="f" for="catOver">الحصر الفعلي</label><select id="catOver"><option value="">الكل</option><option value="over">أكبر من مجموع التعاقدي المتاح</option></select></div>
+        <div><label class="f" for="catOrder">أمر الإسناد</label><select id="catOrder"></select></div>
         <div><button type="button" class="primary" id="newItemBtn" hidden>＋ بند جديد</button></div>
         <div hidden><label class="f" for="catState">الحالة</label><select id="catState"><option value="">الكل</option><option value="saved">اللي عليها حصر محفوظ</option><option value="none">اللي لسه ما اتحصرتش</option><option value="diff">فيها فرق</option></select></div>
       </div>
@@ -955,6 +955,7 @@ table.mini.hist tr.cur td { background: var(--brass-soft) !important; }
         <div class="grow combo"><label class="f" for="flt">بحث في البنود المحفوظة</label><input type="text" id="flt" autocomplete="off" placeholder="كود أو جزء من البيان" role="combobox" aria-expanded="false"><ul class="pop" id="fltPop" role="listbox" hidden></ul></div>
         <label class="chk"><input type="checkbox" id="onlyDiff"> اللي فيها فرق فقط</label>
       </div>
+      <div class="typecards" id="itTypeCards"></div>
       <div class="list" id="itemsList"></div>
     </section>
 
@@ -1228,7 +1229,7 @@ function fromDoc(d) {
 }
 const raw = new Map(); let stale = false;
 function onChange(type, d) { if (!d || !d.code) return; if (type === 'removed') { raw.delete(ck(d)); recs.delete(d.code); } else if (d.rec) recs.set(d.code, d); else raw.set(ck(d), d); stale = true; }
-function onCatChange(type, d) { if (!d || !d.code) return; if (type === 'removed') cat.delete(ck(d)); else cat.set(ck(d), d); stale = true; }
+function onCatChange(type, d) { if (!d || !d.code) return; if (type === 'removed') cat.delete(ck(d)); else cat.set(ck(d), d); stale = true; if (d.code === 'APPMIN' && typeof appGate === 'function') appGate(); }
 function syncData() {
   if (!stale) return; stale = false; rebuildDB(); items.clear();
   raw.forEach((d) => { if ((d.pid || 'sd') === curPid && byCode.has(d.code)) items.set(d.code, fromDoc(d)); });
@@ -1273,9 +1274,12 @@ function applyTab(t) {
 document.querySelector('.tabs').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-nav]'); if (b) applyTab(b.dataset.nav === 'qty' ? lastQty : b.dataset.nav); });
 $('subTabs').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-sub]'); if (b) applyTab(b.dataset.sub); });
 
+let itType = '';
 function renderItems() {
   const toks = norm($('flt').value).split(/\s+/).filter(Boolean), only = $('onlyDiff').checked;
-  const list = [...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff))
+  const itAll = [...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff));
+  $('itTypeCards').innerHTML = [''].concat(TYPES_()).map((ty) => { const n = itAll.filter((S) => !ty || S.item.t === ty).length; return `<button type="button" class="tcard" data-ittype="${esc(ty)}" aria-pressed="${itType === ty}"><span class="ic">${ty ? (ICON[ty] || '📦') : '📚'}</span><b>${ty || 'الكل'}</b><span class="num">${n} بند</span></button>`; }).join('');
+  const list = itAll.filter((S) => !itType || S.item.t === itType)
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   $('tabCount').textContent = '(' + items.size + ')';
   if (!items.size) { $('itemsList').innerHTML = '<div class="empty-state"><b>لسه مفيش بنود محفوظة</b>اكتب كود البند أو جزء من البيان في خانة البحث فوق، واختاره، واكتب الحصر ومستخلص الأعمال، وبعدين دوس «حفظ».</div>'; return; }
@@ -1361,7 +1365,6 @@ function renderCat() {
     if (toks.length && !toks.every((x) => i.key.includes(x))) return false;
     const S = items.get(i.c);
     if (st === 'saved' && !S) return false; if (st === 'none' && S) return false; if (st === 'diff' && !(S && S.c.hasDiff)) return false;
-    if ($('catOver').value === 'over' && !boqOver(i)) return false;
     return true;
   });
   $('catInfo').textContent = `${list.length} بند${catType ? ' — ' + catType : ''}${oi !== '' ? ' — ' + ORDERS[+oi] : ''} — القيمة التعاقدية ${fmtM(list.reduce((a, i) => a + catVal(i, oi), 0))}`;
@@ -1370,8 +1373,9 @@ function renderCat() {
   if (!list.length) { $('catList').innerHTML = '<div class="empty-state"><b>مفيش بنود مطابقة</b>غيّر النوع أو أمر الإسناد أو البحث.</div>'; return; }
   $('catList').innerHTML = catTableHTML(shown, oi);
 }
+$('itTypeCards').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ittype]'); if (!b) return; itType = b.dataset.ittype; renderItems(); });
 $('typeCards').addEventListener('click', (ev) => { const b = ev.target.closest('[data-type]'); if (!b) return; catType = b.dataset.type; catLimit = 120; renderCat(); });
-['catQ', 'catOrder', 'catState', 'catOver'].forEach((id) => $(id).addEventListener(id === 'catQ' ? 'input' : 'change', () => { catLimit = 120; renderCat(); }));
+['catQ', 'catOrder', 'catState'].forEach((id) => $(id).addEventListener(id === 'catQ' ? 'input' : 'change', () => { catLimit = 120; renderCat(); }));
 $('catMore').addEventListener('click', () => { catLimit += 200; renderCat(); });
 $('catList').addEventListener('click', (ev) => { const tr = ev.target.closest('tr[data-code]'); if (tr) openBoq(tr.dataset.code); });
 $('catList').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const tr = ev.target.closest('tr[data-code]'); if (tr) openBoq(tr.dataset.code); } });
@@ -2333,6 +2337,23 @@ function sheetPerm() {
   sh.querySelectorAll('input[data-loc]').forEach((i) => { i.readOnly = !wi; }); const d = sh.querySelector('[data-k=direct]'); if (d && !wi) d.readOnly = true;
   ['must', 'stock'].forEach((k) => { const i = sh.querySelector(`[data-k=${k}]`); if (i) i.readOnly = !wv; }); { const i = sh.querySelector('[data-k=astock]'); if (i) i.readOnly = !wi; }
 }
+const FRQ_SQL = `-- صلاحيات معاملات التغير والأرقام القياسية/الأشهر لمستخدمين غير أدمن (شغّله مرة واحدة فقط من SQL Editor)
+create or replace function public.hasr_frq_can(p_code text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.hasr_catalog u
+    where u.code = 'USR-' || lower(coalesce(auth.jwt() ->> 'email', ''))
+      and (
+        (p_code like 'FRQF-%' and u.data -> 'perms' -> substr(p_code, 6) ->> 'on' = 'true' and u.data -> 'perms' -> substr(p_code, 6) ->> 'editF' = 'true')
+        or (p_code like 'FRQO-%' and u.data -> 'perms' -> substr(p_code, 6) ->> 'on' = 'true' and u.data -> 'perms' -> substr(p_code, 6) ->> 'editI' = 'true')
+        or (p_code = 'FRQ-IDX' and exists (select 1 from jsonb_each(u.data -> 'perms') e where e.value ->> 'on' = 'true' and e.value ->> 'editI' = 'true'))
+      )
+  )
+$$;
+drop policy if exists catalog_frq_insert on hasr_catalog;
+create policy catalog_frq_insert on hasr_catalog for insert to authenticated with check (public.hasr_frq_can(code));
+drop policy if exists catalog_frq_update on hasr_catalog;
+create policy catalog_frq_update on hasr_catalog for update to authenticated using (public.hasr_frq_can(code)) with check (public.hasr_frq_can(code));`;
 const USER_SQL = `-- إدارة الحسابات من داخل التطبيق (شغّله مرة واحدة فقط من SQL Editor)
 create extension if not exists pgcrypto;
 create or replace function public.hasr_is_admin() returns boolean language sql security definer set search_path = public as $$ select exists (select 1 from public.hasr_admins a where a.user_id = auth.uid()) $$;
@@ -2369,12 +2390,14 @@ grant execute on function public.hasr_admin_create_user(text, text), public.hasr
 const rpc = (fn, body) => sb('/rest/v1/rpc/' + fn, { method: 'POST', body: JSON.stringify(body) });
 const rpcMsg = (e) => { const t = String((e && e.body) || ''); return /not admin/.test(t) ? 'الصلاحية للأدمن بس.' : /exists/.test(t) ? 'الإيميل ده عنده حساب بالفعل.' : /weak/.test(t) ? 'الباسورد لازم ٦ حروف على الأقل.' : /is admin/.test(t) ? 'ده حساب أدمن — مينفعش يتحذف من هنا.' : (e && e.status === 404) ? 'NOSETUP' : 'رفض السيرفر' + (e && e.status ? ' (' + e.status + ')' : ''); };
 const usersList = () => [...cat.values()].filter((d) => d && d.usr).sort((a, b) => a.email.localeCompare(b.email));
-const permSummary = (u) => projList().map((P) => { const pp = normPerm(Object.assign({}, (u.perms || {})[P.pid] || {})); if (!pp.on) return ''; return `${P.name.slice(0, 18)}: ${Array.isArray(pp.types) ? pp.types.length + ' أقسام' : 'كل البنود'} · ${pp.money === false ? 'بدون أسعار' : 'بالأسعار'} · ${pp.docsOn ? 'مستندات' : 'بدون مستندات'}${pp.editH ? ' · يسجّل الحصر' : ''}${pp.editM ? ' · يسجّل المستخلص' : ''}`; }).filter(Boolean).join(' | ') || 'لا صلاحيات (موقوف)';
+const permSummary = (u) => projList().map((P) => { const pp = normPerm(Object.assign({}, (u.perms || {})[P.pid] || {})); if (!pp.on) return ''; return `${P.name.slice(0, 18)}: ${Array.isArray(pp.types) ? pp.types.length + ' أقسام' : 'كل البنود'} · ${pp.money === false ? 'بدون أسعار' : 'بالأسعار'} · ${pp.docsOn ? 'مستندات' : 'بدون مستندات'}${pp.editH ? ' · يسجّل الحصر' : ''}${pp.editM ? ' · يسجّل المستخلص' : ''}${pp.editF ? ' · يعدّل معاملات التغير' : ''}${pp.editI ? ' · يعدّل الأرقام القياسية والأشهر' : ''}`; }).filter(Boolean).join(' | ') || 'لا صلاحيات (موقوف)';
 function peUsers(el) {
   el.innerHTML = peHead('👥 المستخدمون والصلاحيات') + `<div class="sh-body"><p class="note">اعمل حساب لكل مستخدم بإيميل وباسورد، وحدد له يشوف أو يعدّل إيه في كل مشروع وقسم. المستخدم بيدخل من شاشة الدخول بنفس البيانات.</p>
     ${usersList().map((u) => `<div class="prow"><div class="pdi"><b>${esc(u.name || u.email)}</b><span class="note" dir="ltr" style="text-align:start">${esc(u.email)}</span><span class="note">${esc(permSummary(u))}</span></div><button type="button" class="small" data-pe="uedit" data-c="${esc(u.code)}">تعديل</button></div>`).join('') || '<div class="empty-state">لسه ما فيش مستخدمين.</div>'}
     <div class="acts"><button type="button" class="primary" data-pe="uadd">＋ مستخدم جديد</button></div>
     <div id="u-setup"></div>
+    <div class="acts"><button type="button" class="small" data-pe="appmin">🔒 قفل النسخ الأقدم من النسخة الحالية</button></div>
+    <details class="locd"><summary>⚙ تفعيل صلاحيات معاملات التغير والأرقام القياسية (مرة واحدة)</summary><p class="note">عشان المستخدم غير الأدمن يقدر يحفظ المعاملات أو الأرقام القياسية والأشهر فعلاً على السيرفر، انسخ الأمر ده والصقه مرة واحدة في Supabase ← SQL Editor ← Run. من غيره الاختيار هنا بيظهر الأزرار بس والحفظ بيترفض.</p><textarea id="u-sql2" rows="7" readonly style="width:100%;direction:ltr;font-family:var(--mono);font-size:12px">${esc(FRQ_SQL)}</textarea><div class="acts"><button type="button" class="small" data-pe="usqlcopy2">نسخ الأمر</button></div></details>
     <p class="note">ملاحظة: اللي ملهوش صلاحيات مسجلة هنا (حسابات قديمة) بيشوف ويعدّل كل حاجة. الأدمن دايمًا بصلاحية كاملة.</p></div>`;
 }
 let userSetup = null;
@@ -2403,7 +2426,9 @@ function peUser(el) {
         <div><label class="f">الأسعار</label><select data-f="umoney" data-pid="${id}"><option value="1" ${pp.money !== false ? 'selected' : ''}>تظهر</option><option value="0" ${pp.money === false ? 'selected' : ''}>مخفية (***)</option></select></div>
         <div><label class="f">المستندات</label><select data-f="udocs" data-pid="${id}"><option value="1" ${pp.docsOn ? 'selected' : ''}>يطّلع عليها</option><option value="0" ${pp.docsOn ? '' : 'selected'}>لا</option></select></div>
         <div><label class="f">الحصر الفعلي والتشوين الفعلي</label><select data-f="ueditH" data-pid="${id}"><option value="0" ${pp.editH ? '' : 'selected'}>عرض فقط</option><option value="1" ${pp.editH ? 'selected' : ''}>يسجّل ويعدّل</option></select></div>
-        <div><label class="f">المستخلص (أعمال وتشوين)</label><select data-f="ueditM" data-pid="${id}"><option value="0" ${pp.editM ? '' : 'selected'}>عرض فقط</option><option value="1" ${pp.editM ? 'selected' : ''}>يسجّل ويعدّل</option></select></div></div>
+        <div><label class="f">المستخلص (أعمال وتشوين)</label><select data-f="ueditM" data-pid="${id}"><option value="0" ${pp.editM ? '' : 'selected'}>عرض فقط</option><option value="1" ${pp.editM ? 'selected' : ''}>يسجّل ويعدّل</option></select></div>
+        <div><label class="f">معاملات التغير</label><select data-f="ueditF" data-pid="${id}"><option value="0" ${pp.editF ? '' : 'selected'}>عرض فقط</option><option value="1" ${pp.editF ? 'selected' : ''}>يضيف ويعدّل</option></select></div>
+        <div><label class="f">الأرقام القياسية وأشهر فروق الأسعار</label><select data-f="ueditI" data-pid="${id}"><option value="0" ${pp.editI ? '' : 'selected'}>عرض فقط</option><option value="1" ${pp.editI ? 'selected' : ''}>يضيف ويعدّل</option></select></div></div>
         ${Array.isArray(pp.types) ? `<div class="tchk">${typesOfProject(P.pid).map((t) => `<label class="chk"><input type="checkbox" data-f="utype" data-pid="${id}" data-t="${esc(t)}" ${pp.types.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('') || '<span class="note">مفيش أقسام في المشروع ده.</span>'}</div>${pp.types.length ? '' : '<p class="note">اختر الأقسام اللي يشوفها — لو ما اخترتش حاجة مش هيشوف أي بند.</p>'}` : ''}` : '<p class="note">المشروع مخفي عن المستخدم.</p>'}</div>`; }).join('')}
     ${u.isNew ? '' : '<div class="card" style="margin-top:12px"><label class="f" for="u-newpw">تغيير الباسورد (اكتبه بإيدك أو سيبه فاضي للتوليد)</label><div style="display:flex;gap:6px"><input type="text" id="u-newpw" dir="ltr" placeholder="٦ حروف على الأقل" style="flex:1"><button type="button" class="small" data-pe="upw">حفظ الباسورد</button></div></div>'}
     <div class="msg" id="pe-err" hidden></div><div id="u-cred"></div></div>
@@ -2436,8 +2461,8 @@ async function peSaveUser() {
   else { toast('اتحفظت الصلاحيات ✓'); pe.view = 'users'; renderPE(); }
 }
 $('projEd').addEventListener('input', (ev) => { const t = ev.target, f = t.dataset && t.dataset.f; if (!pe.u || !f) return; if (f === 'uname') pe.u.name = t.value; else if (f === 'uemail') pe.u.email = t.value; else if (f === 'upass') pe.u.password = t.value; });
-$('projEd').addEventListener('change', (ev) => { const t = ev.target, f = t.dataset && t.dataset.f; if (!pe.u || !['uon', 'umoney', 'udocs', 'ueditH', 'ueditM', 'utmode', 'utype'].includes(f)) return; const pp = normPerm(pe.u.perms[t.dataset.pid] = pe.u.perms[t.dataset.pid] || {});
-  if (f === 'uon') { pp.on = t.checked; renderPE(); } else if (f === 'umoney') pp.money = t.value === '1'; else if (f === 'udocs') pp.docsOn = t.value === '1'; else if (f === 'ueditH') pp.editH = t.value === '1'; else if (f === 'ueditM') pp.editM = t.value === '1';
+$('projEd').addEventListener('change', (ev) => { const t = ev.target, f = t.dataset && t.dataset.f; if (!pe.u || !['uon', 'umoney', 'udocs', 'ueditH', 'ueditM', 'ueditF', 'ueditI', 'utmode', 'utype'].includes(f)) return; const pp = normPerm(pe.u.perms[t.dataset.pid] = pe.u.perms[t.dataset.pid] || {});
+  if (f === 'uon') { pp.on = t.checked; renderPE(); } else if (f === 'umoney') pp.money = t.value === '1'; else if (f === 'udocs') pp.docsOn = t.value === '1'; else if (f === 'ueditH') pp.editH = t.value === '1'; else if (f === 'ueditM') pp.editM = t.value === '1'; else if (f === 'ueditF') pp.editF = t.value === '1'; else if (f === 'ueditI') pp.editI = t.value === '1';
   else if (f === 'utmode') { pp.types = t.value === 'some' ? [] : null; renderPE(); }
   else if (f === 'utype') { const a = new Set(pp.types || []); if (t.checked) a.add(t.dataset.t); else a.delete(t.dataset.t); pp.types = [...a]; } });
 $('projEd').addEventListener('click', async (ev) => {
@@ -2448,7 +2473,9 @@ $('projEd').addEventListener('click', async (ev) => {
   else if (a === 'uall') { const old = pe.u.perms[b.dataset.pid] || {}, o = { types: old.types === undefined ? null : old.types, money: old.money === undefined ? true : old.money }; Object.keys(PSECS).forEach((s) => { o[s] = b.dataset.lv; }); pe.u.perms[b.dataset.pid] = o; renderPE(); }
   else if (a === 'usave') await peSaveUser();
   else if (a === 'uback') { pe.view = 'users'; renderPE(); }
+  else if (a === 'appmin') { if (await askConfirm('أي نسخة أقدم من ' + HASR_WEB_VER + ' مش هتشتغل عند المستخدمين (غير الأدمن). متأكد؟', 'قفل')) await appMinSet(); }
   else if (a === 'usqlcopy') { const ta = $('u-sql'); await copyText(ta.value, ta); }
+  else if (a === 'usqlcopy2') { const ta = $('u-sql2'); await copyText(ta.value, ta); }
   else if (a === 'upw') { const typed = ($('u-newpw') && $('u-newpw').value.trim()) || ''; if (typed && typed.length < 6) return toast('الباسورد لازم ٦ حروف على الأقل.'); const np = typed || genPass(); try { await rpc('hasr_admin_set_password', { p_email: pe.u.email, p_password: np }); const txt = `بيانات الدخول — المكتب الفني\nالإيميل: ${pe.u.email}\nالباسورد الجديد: ${np}`; $('u-cred').innerHTML = `<div class="card" style="margin-top:12px"><b>اتغيّر الباسورد ✓</b><textarea id="u-cred-t" rows="3" readonly style="width:100%;direction:ltr;margin-top:6px">${esc(txt)}</textarea><div class="acts"><button type="button" class="small" data-pe="ucopy">نسخ</button></div></div>`; } catch (e) { const m = rpcMsg(e); toast(m === 'NOSETUP' ? 'محتاج «إعداد إدارة الحسابات» مرة واحدة الأول' : m); } }
   else if (a === 'udel') { if (!(await askConfirm('حذف حساب ' + pe.u.email + ' نهائيًا؟', 'حذف الحساب'))) return; try { await rpc('hasr_admin_delete_user', { p_email: pe.u.email }); } catch (e) { const m = rpcMsg(e); toast(m === 'NOSETUP' ? 'محتاج «إعداد إدارة الحسابات» مرة واحدة الأول' : m); return; } try { await store.delCat('USR-' + pe.u.email); } catch (e) {} cat.delete('USR-' + pe.u.email); pe.view = 'users'; renderPE(); toast('اتحذف الحساب'); }
   else if (a === 'ucopy') { const ta = $('u-cred-t'); await copyText(ta.value, ta); }
@@ -3020,17 +3047,10 @@ function boqPriceChips(it) {
   for (let k = 0; k < 7; k++) { const p = (it.p[k] || 0) * (it.f[k] || 1); if (!p || !(it.q[k] || 0)) continue; const key = Math.round(p * 1e4); if (!m.has(key)) m.set(key, { p, os: new Set() }); m.get(key).os.add(boqOrdShort(it.l[k])); }
   return [...m.values()].map((x) => `<span class="el" title="${esc([...x.os].join('، '))}">${fmtP(x.p)}</span>`).join('') || '—';
 }
-/* الحصر الفعلي (المحفوظ فقط) أكبر من مجموع الكميات التعاقدية المتاحة للبند (كل الشرائح) */
-function boqOver(it) {
-  const S = items.get(it.c); if (!S) return null;
-  const h = effHasr(S), c = catQty(it, ''); if (h == null || c <= 0 || h <= c + 1e-9) return null;
-  return { h, c, ex: h - c, pct: (h - c) / c };
-}
 function catTableHTML(shown, oi) {
-  const ov = $('catOver') && $('catOver').value === 'over';
-  return `<table><thead><tr><th>الكود</th><th>رقم البند</th><th>النوع</th><th>البيان</th><th>الوحدة</th><th>الكمية التعاقدية${oi !== '' ? ' (للأمر)' : ''}</th>${ov ? '<th>الحصر الفعلي</th><th>الفرق (الحصر − المتاح)</th><th>نسبة الفرق</th>' : ''}<th>سعر الوحدة</th><th class="mny">القيمة التعاقدية</th></tr></thead><tbody>${shown.map((i) => {
+  return `<table><thead><tr><th>الكود</th><th>رقم البند</th><th>النوع</th><th>البيان</th><th>الوحدة</th><th>الكمية التعاقدية${oi !== '' ? ' (للأمر)' : ''}</th><th>سعر الوحدة</th><th class="mny">القيمة التعاقدية</th></tr></thead><tbody>${shown.map((i) => {
     const b = boqPrice(i, oi);
-    return `<tr class="row" tabindex="0" data-code="${esc(i.c)}"><td class="cd">${esc(i.c)}</td><td class="num">${esc(i.n)}</td><td><span class="tag">${esc(i.t)}</span></td><td class="dsc"><div>${esc(i.d)}</div></td><td>${esc(i.u)}</td><td class="num">${fmtQ(b.q)}</td>${ov ? (() => { const x = boqOver(i); return x ? `<td class="num">${fmtQ(x.h)}</td><td class="num"><b>${fmtQ(x.ex)}</b></td><td class="num">${(x.pct * 100).toFixed(1)}%</td>` : '<td></td><td></td><td></td>'; })() : ''}<td class="num">${b.multi ? `<span title="أكثر من سعر للبند — متوسط مرجح">≈ ${fmt(b.avg)}</span> <span class="badge n">${'أسعار متعددة'}</span>` : fmt(b.avg)}</td><td class="num mny"><b>${fmt(b.v)}</b></td></tr>`;
+    return `<tr class="row" tabindex="0" data-code="${esc(i.c)}"><td class="cd">${esc(i.c)}</td><td class="num">${esc(i.n)}</td><td><span class="tag">${esc(i.t)}</span></td><td class="dsc"><div>${esc(i.d)}</div></td><td>${esc(i.u)}</td><td class="num">${fmtQ(b.q)}</td><td class="num">${b.multi ? `<span title="أكثر من سعر للبند — متوسط مرجح">≈ ${fmt(b.avg)}</span> <span class="badge n">${'أسعار متعددة'}</span>` : fmt(b.avg)}</td><td class="num mny"><b>${fmt(b.v)}</b></td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function openBoq(code) {
@@ -3373,6 +3393,10 @@ const frqSeedStmts = (pid) => (pid === 'sd' ? FRQ_STMT_SEED_SD.filter((x) => !ca
 const frqStmts = (pid = frqPid()) => [...cat.values()].filter((d) => d && d.frq === 'stmt' && d.fp === pid && !d.deleted).concat(frqSeedStmts(pid)).sort((a, b) => (a.no || 0) - (b.no || 0));
 const frqGetStmt = (code) => { const d = cat.get(code); if (d) return d.deleted ? null : d; const x = FRQ_STMT_SEED_SD.find((y) => y.code === code); return x ? Object.assign({}, x, { seed: true }) : null; };
 const frqCanEdit = () => isAdmin;
+/* صلاحيات مفصّلة لغير الأدمن: معاملات التغير (editF) — الأرقام القياسية وأشهر فروق الأسعار (editI) */
+const frqFlag = (k) => { if (isAdmin) return true; const u = myUser(); if (!u) return true; return ((((u.perms || {})[frqPid()]) || {})[k]) === true; };
+const frqCanFac = () => frqFlag('editF');
+const frqCanIdx = () => frqFlag('editI');
 async function frqSave(doc) {
   const body = JSON.parse(JSON.stringify(doc)); delete body.seed; body.updatedAt = new Date().toISOString(); body.by = (supaSess && supaSess.email) || '';
   await store.setCat(safeId(body.code), body); cat.set(body.code, body); return body;
@@ -3542,7 +3566,7 @@ function renderFrq() {
   renderModBar('frq');
   const nav = `<div class="frq-nav" role="tablist">${FRQ_VIEWS.map(([k, ic, t]) => `<button type="button" data-fv="${k}" aria-pressed="${frqView === k || (k === 'stmts' && frqView === 'stmt')}"><span>${ic}</span>${t}</button>`).join('')}<span class="sp"></span><span class="frq-proj">${esc(CUR ? CUR.name : '')}</span></div>`;
   const body = frqView === 'stmt' ? stmtHTML() : frqView === 'fac' ? facHTML() : frqView === 'idx' ? idxHTML() : frqView === 'ord' ? ordHTML() : stmtsHTML();
-  el.innerHTML = nav + (frqCanEdit() ? '' : '<div class="frq-ro">عرض فقط — الحفظ والتعديل في فروق الأسعار للأدمن.</div>') + body;
+  el.innerHTML = nav + (frqCanEdit() ? '' : `<div class="frq-ro">عرض فقط — تعديل المستخلصات للأدمن${frqCanFac() || frqCanIdx() ? '. تقدر تعدّل: ' + [frqCanFac() ? 'معاملات التغير' : '', frqCanIdx() ? 'الأرقام القياسية وأشهر فروق الأسعار' : ''].filter(Boolean).join(' و') : ''}.</div>`) + body;
   if (frqView === 'stmt') {
     attachFrqAdd();
     el.querySelectorAll('input.relink').forEach((inp) => { const i = +inp.dataset.rl; attachCombo(inp, el.querySelector(`[data-rlp="${i}"]`), (it) => { const L = frqDraft.lines[i]; L.c = it.c; L.t = it.t; L.u = it.u; delete L.lm; L.o = orderFor(it, L.H); frqDirty = true; renderFrq(); toast('اتربط بـ ' + it.c); }, { min: 1 }); });
@@ -3674,7 +3698,7 @@ function facHTML() {
   const lim = list.slice(0, 400);
   const stBadge = (st) => st === 'none' ? '<span class="badge w">مفيش معاملات</span>' : st === 'over' ? '<span class="badge w">أكبر من 95%</span>' : st === 'review' ? '<span class="badge a">محتاج مراجعة</span>' : `<span class="badge ${st === 'ok' || st === 'pdf' ? 'ok' : ''}">${FRQ_SRC[st] || st}</span>`;
   return `<div class="frq-head"><div><h2>المقايسة وبنود التغير — ${esc(CUR ? CUR.name : '')}</h2><p class="note">لكل بند: عناصر التغير ونسبة كل عنصر (مجموعها ما يزيدش عن 95%). المعاملات دي خاصة بالمشروع؛ البداية متجهزة من مستخلصات جاري 3 و4 المراجعة، وأي بند فيه اختلاف بين المستخلصات متعلّم «محتاج مراجعة».</p></div>
-    <div class="acts">${frqCanEdit() && F.seed && Object.keys(F.fx).length ? '<button type="button" class="primary" data-act="saveFacSeed">حفظ البداية دي للمشروع</button>' : ''}</div></div>
+    <div class="acts">${frqCanFac() && F.seed && Object.keys(F.fx).length ? '<button type="button" class="primary" data-act="saveFacSeed">حفظ البداية دي للمشروع</button>' : ''}</div></div>
     <div class="frq-stats"><button type="button" data-fst="" aria-pressed="${!facF.st}">كل البنود <b>${all.length}</b></button><button type="button" data-fst="has" aria-pressed="${facF.st === 'has'}">عليها معاملات <b>${cnt((x) => x.st !== 'none')}</b></button><button type="button" data-fst="none" aria-pressed="${facF.st === 'none'}">من غير معاملات <b>${cnt((x) => x.st === 'none')}</b></button><button type="button" data-fst="review" aria-pressed="${facF.st === 'review'}">محتاج مراجعة <b>${cnt((x) => x.st === 'review')}</b></button><button type="button" data-fst="over" aria-pressed="${facF.st === 'over'}">أكبر من 95% <b>${cnt((x) => x.st === 'over')}</b></button></div>
     <div class="frq-flt"><select data-facf="t"><option value="">كل الأقسام</option>${TYPES_().map((t) => `<option ${facF.t === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><input type="text" data-facf="q" placeholder="بحث بالكود أو رقم البند أو البيان" value="${esc(facF.q)}"></div>
     <div class="tbl"><table><thead><tr><th>الكود</th><th>القسم</th><th>رقم البند</th><th>البيان</th><th>الفئات (سعر الوحدة)</th><th>عناصر التغير</th><th>المجموع</th><th>الحالة</th></tr></thead><tbody>
@@ -3690,7 +3714,7 @@ function openFacEd(code, li) {
   renderFacEd(); $('overlay7').hidden = false; document.body.style.overflow = 'hidden';
 }
 function renderFacEd() {
-  const lm = facEd.li != null, it = lm ? { c: facEd.L.c || '—', t: facEd.L.t || '', n: facEd.L.n, d: facEd.L.d || '' } : byCode.get(facEd.code), s = facSum(facEd.els), over = s > FRQ_MAX + 1e-9, names = idxNames(), ro = !frqCanEdit();
+  const lm = facEd.li != null, it = lm ? { c: facEd.L.c || '—', t: facEd.L.t || '', n: facEd.L.n, d: facEd.L.d || '' } : byCode.get(facEd.code), s = facSum(facEd.els), over = s > FRQ_MAX + 1e-9, names = idxNames(), ro = lm ? !frqCanEdit() : !frqCanFac();
   const unknown = facEd.els.filter((e) => e[0] && !names.includes(e[0])).map((e) => e[0]);
   $('frqEd').innerHTML = `<div class="sh-head"><div class="sh-title"><div class="ttl"><span class="code mono">${esc(it.c)}</span><span class="tag">${esc(it.t)} · بند ${esc(it.n)}</span><span class="tag">معاملات التغير</span></div><button type="button" class="x ghost" data-fe="close" aria-label="إغلاق">✕</button></div><p class="desc">${esc(it.d)}</p></div>
   <div class="sh-body"><div class="frq-prev" style="margin-top:0">المعاملات ثابتة للبند ده في المشروع — أي تعديل هنا بيتطبق على كل مستخلصات فروق الأسعار${(() => { const n = frqStmts().filter((S) => S.lines.some((L) => L.c === facEd.code)).length; return n ? ` (البند موجود في ${n} مستخلص)` : ''; })()}.</div><datalist id="frqEls">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -3699,15 +3723,17 @@ function renderFacEd() {
     </tbody></table></div>
     ${ro ? '' : '<button type="button" class="small" data-fe="add" style="margin-top:8px">＋ عنصر</button>'}
     <div class="facbar ${over ? 'over' : ''}"><div class="bar"><i style="width:${Math.min(100, (s / FRQ_MAX) * 100)}%"></i></div><span>المجموع <b class="num">${pctTxt(s)}</b> من 95% ${over ? '— <b>أكبر من الحد المسموح</b>' : `— متاح ${pctTxt(Math.max(0, FRQ_MAX - s))}`}</span></div>
-    ${unknown.length ? `<div class="msg">عناصر مش موجودة في جدول الأرقام القياسية: ${unknown.map(esc).join('، ')} — ضيفها هناك الأول عشان تدخل في الحساب.</div>` : ''}
+    ${unknown.length ? `<div class="msg">عناصر مش موجودة في جدول الأرقام القياسية: ${unknown.map(esc).join('، ')} — مينفعش تتضاف من هنا. ضيفها الأول من تاب «الأرقام القياسية» وبعدها اختارها.</div>` : ''}
     ${lm ? '' : `<div class="inputs" style="margin-top:12px"><div><label class="f">مصدر النسب</label><select data-fe="src" ${ro ? 'disabled' : ''}>${Object.entries(FRQ_SRC).map(([k, t]) => `<option value="${k}" ${facEd.src === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div style="grid-column:span 3"><label class="f">ملاحظة (رقم صفحة الكراسة مثلاً)</label><input type="text" data-fe="note" value="${esc(facEd.note)}" ${ro}></div></div>`}
     ${facEd.alt ? `<div class="panel"><h4>نسب مختلفة لنفس البند في المستخلصات</h4>${facEd.alt.map((a, j) => `<div class="altrow"><span>${a.el.map((x) => esc(x[0]) + ' ' + pctTxt(x[1])).join(' · ')} <span class="sm">(${a.src.map(esc).join('، ')})</span></span>${ro ? '' : `<button type="button" class="small" data-fe-alt="${j}">استخدم دي</button>`}</div>`).join('')}</div>` : ''}
   </div>
-  <div class="sh-foot">${ro ? '' : `<button type="button" class="primary" data-fe="save" ${over ? 'disabled' : ''}>${lm ? 'تطبيق على المستخلص' : 'حفظ المعاملات'}</button>`}<button type="button" data-fe="close">إغلاق</button><span class="sp"></span>${ro ? '' : '<button type="button" class="ghost small danger" data-fe="clear">مسح معاملات البند</button>'}</div>`;
+  <div class="sh-foot">${ro ? '' : `<button type="button" class="primary" data-fe="save" ${over || unknown.length ? 'disabled' : ''}>${lm ? 'تطبيق على المستخلص' : 'حفظ المعاملات'}</button>`}<button type="button" data-fe="close">إغلاق</button><span class="sp"></span>${ro ? '' : '<button type="button" class="ghost small danger" data-fe="clear">مسح معاملات البند</button>'}</div>`;
 }
 async function saveFacEd(clear) {
+  if (facEd.li != null ? !frqCanEdit() : !frqCanFac()) { toast('مفيش صلاحية تعديل المعاملات'); return; }
   const els = facEd.els.filter((e) => e[0] && String(e[0]).trim() && e[1] != null).map((e) => [String(e[0]).trim(), Math.round(e[1] * 1e6) / 1e6]);
-  if (facEd.li != null) { if (facSum(els) > FRQ_MAX + 1e-9) { toast('المجموع أكبر من 95%'); return; } facEd.L.el = clear ? [] : els; frqDirty = true; closeFacEd(); renderFrq(); toast('اتعدلت نسب البند في المستخلص — دوس حفظ'); return; }
+  if (facEd.li != null) { { const nm = idxNames(), bad = els.filter((e) => !nm.includes(e[0])).map((e) => e[0]); if (bad.length) { toast('عنصر مش موجود في الأرقام القياسية: ' + bad.join('، ') + ' — ضيفه من تاب الأرقام القياسية الأول'); return; } } if (facSum(els) > FRQ_MAX + 1e-9) { toast('المجموع أكبر من 95%'); return; } facEd.L.el = clear ? [] : els; frqDirty = true; closeFacEd(); renderFrq(); toast('اتعدلت نسب البند في المستخلص — دوس حفظ'); return; }
+  { const nm = idxNames(), bad = clear ? [] : els.filter((e) => !nm.includes(e[0])).map((e) => e[0]); if (bad.length) { toast('عنصر مش موجود في الأرقام القياسية: ' + bad.join('، ') + ' — ضيفه من تاب الأرقام القياسية الأول'); return; } }
   if (!clear && !els.length) { toast('مفيش عناصر'); return; }
   if (facSum(els) > FRQ_MAX + 1e-9) { toast('المجموع أكبر من 95%'); return; }
   const F = JSON.parse(JSON.stringify(frqFac())); F.note = F.note || {}; F.alt = F.alt || {}; F.src = F.src || {}; F.stamp = F.stamp || {}; F.stamp[facEd.code] = stampSet({});
@@ -3721,7 +3747,7 @@ function closeFacEd() { $('overlay7').hidden = true; facEd = null; document.body
 /* --- الأرقام القياسية (عامة لكل المشاريع) --- */
 function idxHTML() {
   if (!idxDraft) { const I = frqIdx(); idxDraft = { els: JSON.parse(JSON.stringify(I.els)), v: JSON.parse(JSON.stringify(I.v)), extra: [], dirty: false, seed: !!I.seed }; }
-  const D = idxDraft, ro = !frqCanEdit();
+  const D = idxDraft, ro = !frqCanIdx();
   const months = [...new Set([...Object.values(D.v).flatMap((r) => Object.keys(r)), ...D.extra])].sort().reverse();
   return `<div class="frq-head"><div><h2>الأرقام القياسية</h2><p class="note">جدول واحد مشترك لكل المشاريع: قيمة كل عنصر في كل شهر. ${D.seed ? 'البيانات الحالية متجهزة من شيتات «الأرقام القياسية» في جاري 1 لـ 4 — دوس «حفظ الجدول» عشان تتثبت.' : ''}</p></div>
     <div class="acts">${ro ? '' : `<button type="button" class="primary" data-act="saveIdx" ${D.dirty || D.seed ? '' : 'disabled'}>${D.dirty || D.seed ? 'حفظ الجدول' : 'محفوظ ✓'}</button><button type="button" data-act="impIdx">⬆ استيراد من إكسيل</button>`}</div></div>
@@ -3735,7 +3761,7 @@ function idxHTML() {
 /* --- أوامر الإسناد --- */
 function ordHTML() {
   if (!ordDraft) ordDraft = { dates: Object.assign({}, frqOrd().dates), wait: Object.assign({}, frqOrd().wait || {}), dirty: false };
-  const ro = !frqCanEdit(), cnt = {}; DB.forEach((it) => new Set(it.l.filter((o, k) => it.q[k] > 0 || it.p[k] > 0)).forEach((o) => { cnt[o] = (cnt[o] || 0) + 1; }));
+  const ro = !frqCanIdx(), cnt = {}; DB.forEach((it) => new Set(it.l.filter((o, k) => it.q[k] > 0 || it.p[k] > 0)).forEach((o) => { cnt[o] = (cnt[o] || 0) + 1; }));
   return `<div class="frq-head"><div><h2>تواريخ أوامر الإسناد</h2><p class="note">تاريخ أمر الإسناد = <b>شهر الأساس</b> لكل البنود اللي تبعه. أوامر الإسناد نفسها جاية من برنامج الحصر (المقايسات).</p></div>
     <div class="acts">${ro ? '' : `<button type="button" class="primary" data-act="saveOrd" ${ordDraft.dirty ? '' : 'disabled'}>${ordDraft.dirty ? 'حفظ التواريخ' : 'محفوظ ✓'}</button>`}</div></div>
     <div class="ord-list">${ORDERS.map((o) => `<div class="ord"><div><b>${esc(o)}</b><span class="sm">${cnt[o] || 0} بند</span></div><label class="sm">شهر الأساس ${monthPick('ord|' + o, ordDraft.dates[o], ro)}</label><label class="sm">البند ينزل في فروق الأسعار <select data-ow="${esc(o)}" ${ro ? 'disabled' : ''}>${[[0, 'من أول شهر'], [3, 'بعد 3 شهور'], [6, 'بعد 6 شهور']].map(([v, l]) => `<option value="${v}" ${+(ordDraft.wait[o] || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select> من تاريخ الأمر</label><span class="chip ${ordDraft.dates[o] ? '' : 'bad'}">${ordDraft.dates[o] ? ymLabel(ordDraft.dates[o]) : 'من غير تاريخ'}</span></div>`).join('')}</div>`;
@@ -3758,7 +3784,7 @@ async function importStmtFile(into) {
     const L = { c: it ? it.c : null, t: x.t || (it && it.t) || '', n: x.n, d: x.d, u: it ? it.u : '', o, w: x.w, E: x.E, G: x.G, H: x.H, I: x.I, J: x.J, el: x.el, _keep: 1 }; if (m && !m.sure) L.lm = 1; return L; });
   sortLines(lines); lines.forEach((L) => delete L._keep);
   const F = JSON.parse(JSON.stringify(frqFac())); let added = 0;
-  lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
+  const _nm = idxNames(); lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9 && L.el.every((e) => _nm.includes(e[0]))) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
   const sumO = P.lines.reduce((s, x) => s + x.O, 0);
   let S;
   if (into && frqDraft) { S = frqDraft; S.lines = lines; if (!S.month && P.meta.month) S.month = P.meta.month; }
@@ -3810,8 +3836,10 @@ function frqClick(ev) {
   else if (act === 'saveStmt') { frqSave(frqDraft).then((b) => { frqDraft = JSON.parse(JSON.stringify(b)); frqDirty = false; renderFrq(); toast('اتحفظ المستخلص ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس')); }
   else if (act === 'delStmt') askConfirm(`حذف مستخلص جاري ${frqDraft.no} نهائياً؟`, 'حذف').then(async (y) => { if (!y) return; try { await frqDel(frqDraft.code); } catch (e) { toast('تعذر الحذف'); return; } frqDirty = false; frqGo('stmts'); toast('اتحذف'); });
   else if (act === 'exportStmt') exportStmt(frqDraft);
+  else if (act === 'saveFacSeed' && !frqCanFac()) toast('مفيش صلاحية تعديل المعاملات');
+  else if ((act === 'saveIdx' || act === 'addMonth' || act === 'addEl' || act === 'impIdx' || act === 'saveOrd') && !frqCanIdx()) toast('مفيش صلاحية تعديل الأرقام القياسية والأشهر');
   else if (act === 'saveFacSeed') frqSave(frqFac()).then(() => { toast('اتحفظت معاملات المشروع ✓'); renderFrq(); }).catch(() => toast('تعذر الحفظ'));
-  else if (act === 'saveIdx') { const D = idxDraft; const doc = { code: 'FRQ-IDX', frq: 'idx', els: D.els, v: D.v }; frqSave(doc).then(() => { idxDraft = null; renderFrq(); toast('اتحفظ جدول الأرقام القياسية ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس')); }
+  else if (act === 'saveIdx') { const D = idxDraft; const doc = { code: 'FRQ-IDX', frq: 'idx', els: D.els, v: D.v }; frqSave(doc).then(() => { idxDraft = null; renderFrq(); toast('اتحفظ جدول الأرقام القياسية ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية مش مفعّلة على السيرفر')); }
   else if (act === 'impIdx') importIdxFile();
   else if (act === 'addMonth') { const m = mpVal($('tabFrq').querySelector('[data-mp=idxnew]')); if (!m) { toast('اختار الشهر والسنة'); return; } const has = Object.values(idxDraft.v).some((r) => r[m] != null) || idxDraft.extra.includes(m); if (!has) idxDraft.extra.push(m); idxDraft.hl = m; idxDraft.dirty = true; renderFrq(); toast(has ? ymLabel(m) + ' موجود بالفعل' : 'اتضاف ' + ymLabel(m) + ' — اكتب القيم ودوس حفظ'); const c = $('tabFrq').querySelector('.idx-tbl th.hl'); if (c) c.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   else if (act === 'addEl') { const n = $('idxNewE').value.trim(); if (!n) { toast('اكتب اسم العنصر'); return; } if (idxDraft.els.some((e) => e[0] === n)) { toast('العنصر موجود'); return; } idxDraft.els.push([n, pn($('idxNewP').value)]); idxDraft.hle = n; idxDraft.dirty = true; renderFrq(); toast('اتضاف «' + n + '» آخر الجدول — اكتب قيمه ودوس حفظ'); const r = $('tabFrq').querySelector('.idx-tbl tr.hl'); if (r) r.scrollIntoView({ block: 'center' }); }
@@ -3987,7 +4015,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.11.19-0923';
+const HASR_WEB_VER = '2026.12.07-1549';
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
@@ -4074,7 +4102,7 @@ $('lineEd').addEventListener('click', (ev) => {
   const pp = t.closest('[data-le-p]'); if (pp) { const it = byCode.get(L.c), k = +pp.dataset.leP; L.H = it.p[k]; L.o = it.l[k]; frqDirty = true; renderLine(); return; }
   const b = t.closest('[data-le]'); if (!b) return; const k = b.dataset.le;
   if (k === 'close') closeLine();
-  else if (k === 'adoptel') { askConfirm(`اعتماد نسب الملف كمعاملات ثابتة للبند ${L.c}؟ هتتطبق على كل المستخلصات.`, 'اعتماد').then(async (y) => { if (!y) return; const F = JSON.parse(JSON.stringify(frqFac())); F.fx[L.c] = JSON.parse(JSON.stringify(L.el)); F.src[L.c] = 'ok'; if (F.alt) delete F.alt[L.c]; try { await frqSave(F); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; } renderLine(); toast('اتعتمدت نسب الملف للبند ✓'); }); }
+  else if (k === 'adoptel') { { const nm = idxNames(), bad = (L.el || []).filter((e) => !nm.includes(e[0])).map((e) => e[0]); if (bad.length) { toast('عنصر مش موجود في الأرقام القياسية: ' + bad.join('، ') + ' — ضيفه من هناك الأول'); return; } if (!frqCanFac()) { toast('مفيش صلاحية تعديل المعاملات'); return; } } askConfirm(`اعتماد نسب الملف كمعاملات ثابتة للبند ${L.c}؟ هتتطبق على كل المستخلصات.`, 'اعتماد').then(async (y) => { if (!y) return; const F = JSON.parse(JSON.stringify(frqFac())); F.fx[L.c] = JSON.parse(JSON.stringify(L.el)); F.src[L.c] = 'ok'; if (F.alt) delete F.alt[L.c]; try { await frqSave(F); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; } renderLine(); toast('اتعتمدت نسب الملف للبند ✓'); }); }
   else if (k === 'syncp') { const x = prevCheck(frqDraft).m.get(frqLi); if (x) { L.E = x.eE; L.I = x.eI; frqDirty = true; renderLine(); } }
   else if (k === 'save') frqSave(frqDraft).then((bb) => { frqDraft = JSON.parse(JSON.stringify(bb)); frqDirty = false; renderLine(); toast('اتحفظ المستخلص ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس'));
   else if (k === 'del') askConfirm('حذف البند ده من المستخلص؟', 'حذف').then((y) => { if (!y) return; frqDraft.lines.splice(frqLi, 1); frqDirty = true; frqOpen.clear(); closeLine(); });
@@ -4117,6 +4145,28 @@ function itemAcrossShort(c) {
   document.querySelectorAll('.tabs button[data-nav]').forEach((b) => { const ic = b.querySelector('.ic'); const p = P[b.dataset.nav]; if (ic && p) ic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`; });
 })();
 
+/* ---------- حد أدنى للنسخة: النسخ القديمة متشتغلش ---------- */
+function appGate() {
+  try {
+    if (isAdmin || !HASR_WEB_VER || HASR_WEB_VER.indexOf('__') === 0) return;
+    const d = cat.get('APPMIN'); const need = d && d.minVer;
+    let o = document.getElementById('appGate');
+    if (!need || HASR_WEB_VER >= need) { if (o) o.remove(); return; }
+    if (o) return;
+    o = document.createElement('div'); o.id = 'appGate';
+    o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0b1b2b;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;direction:rtl;font-family:inherit';
+    o.innerHTML = '<div style="max-width:420px"><div style="font-size:42px">🔒</div><h2 style="margin:12px 0">النسخة دي قديمة</h2><p style="line-height:1.9;opacity:.9">تم تحديث الصلاحيات، ولازم تستخدم أحدث نسخة من البرنامج.<br>نسختك: ' + HASR_WEB_VER + '<br>المطلوبة: ' + need + '</p><p style="opacity:.8;line-height:1.8">على الويب اضغط «تحديث». في برنامج الويندوز اقفله وافتحه مرتين. على الأندرويد نزّل أحدث APK.</p><button id="appGateBtn" style="margin-top:10px;padding:10px 22px;border:0;border-radius:8px;background:#c9a24b;color:#0b1b2b;font-weight:700;font-size:15px">تحديث</button></div>';
+    document.body.appendChild(o);
+    document.getElementById('appGateBtn').onclick = () => location.reload();
+  } catch (e) {}
+}
+async function appMinSet() {
+  if (!isAdmin) return;
+  const body = { code: 'APPMIN', minVer: HASR_WEB_VER, updatedAt: new Date().toISOString(), by: (supaSess && supaSess.email) || '' };
+  await store.setCat('APPMIN', body); cat.set('APPMIN', body);
+  toast('تم: النسخ الأقدم من ' + HASR_WEB_VER + ' اتقفلت');
+}
+
 
 /* ---------- settings + start ---------- */
 function applySettings() {}
@@ -4140,7 +4190,6 @@ renderAll();
   store.subscribe(onChange, () => { setStatus('bad', 'تعذر تحميل البيانات'); toast('تعذر الاتصال بالبيانات المحفوظة'); });
 })();
 </script>
-
 <script>
 /* غلاف الأندرويد (Capacitor): زرار الرجوع + الخروج */
 (function(){ function ready(){ var C=window.Capacitor; if(!C||!C.Plugins||!C.Plugins.App) return; var App=C.Plugins.App;

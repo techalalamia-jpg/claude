@@ -11,6 +11,8 @@
     "appId": "com.alalamiia.maktab",
     "productName": "المكتب الفني",
     "artifactName": "Maktab-Fanni.exe",
+    "compression": "store",
+    "electronLanguages": ["en-US", "ar"],
     "files": ["main.js", "app/**/*"],
     "win": { "icon": "build/icon.ico", "target": [{ "target": "portable", "arch": ["x64"] }] },
     "directories": { "output": "dist" }
