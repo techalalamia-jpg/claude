@@ -2275,7 +2275,9 @@ async function peUpload() {
   const id = rid('d'), local = !online, btn = $('projEd').querySelector('[data-pe=upload]'); btn.disabled = true; btn.textContent = 'جاري الرفع…';
   try {
     const doc = { code: `PDOC-${curPid}-${id}`, pdoc: curPid, name: $('pd-title').value.trim() || f.name.replace(/\.pdf$/i, ''), kind: $('pd-kind').value, ref: $('pd-ref').value, size: f.size, local, at: new Date().toISOString(), by: whoAmI() };
+    const dv = local ? null : await driveUp(f, btn);
     if (local) { doc.path = `${curPid}/${id}`; await idbDo('readwrite', (os) => os.put(f, doc.path)); }
+    else if (dv) { doc.drive = true; doc.fid = dv; }
     else { doc.fid = id; const b64 = await fileB64(f), CH = 500000, n = Math.ceil(b64.length / CH);
       for (let i = 0; i < n; i++) { btn.textContent = `جاري الرفع… ${i + 1}/${n}`; await sb('/rest/v1/hasr_catalog?on_conflict=code', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ code: `PDFC-${id}-${String(i).padStart(4, '0')}`, data: { code: `PDFC-${id}-${String(i).padStart(4, '0')}`, pdfc: id, d: b64.slice(i * CH, (i + 1) * CH) }, updated_at: new Date().toISOString() }]) }); } }
     await store.setCat(doc.code, doc); cat.set(doc.code, doc); toast('اتحفظ المستند ✓'); renderPE();
@@ -4028,7 +4030,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.07-1857';
+const HASR_WEB_VER = '2026.12.08-1222';
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
@@ -4194,6 +4196,17 @@ async function driveBlob(fid) {
   const r = await fetch(supaUrl() + '/functions/v1/hasr-file?id=' + encodeURIComponent(fid), { headers: { apikey: supaCfg.key, Authorization: 'Bearer ' + tok } });
   if (!r.ok) { const e = new Error('http ' + r.status); e.status = r.status; throw e; }
   return new Blob([await r.arrayBuffer()], { type: 'application/pdf' });
+}
+
+async function driveUp(f, btn) {
+  if (!(store && store.kind === 'supa')) return null;
+  const tok = await supaToken(); if (!tok) return null;
+  btn.textContent = 'جاري الرفع إلى Google Drive…';
+  let r;
+  try { r = await fetch(supaUrl() + '/functions/v1/hasr-file', { method: 'POST', headers: { apikey: supaCfg.key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent((($('pd-title').value || '').trim() || f.name.replace(/\.pdf$/i, ''))) }, body: f }); } catch (e) { return null; }
+  if (r.status === 501 || r.status === 404) return null;
+  if (!r.ok) { const e = new Error('drive-up ' + r.status); e.status = r.status; throw e; }
+  const j = await r.json(); return j && j.id ? j.id : null;
 }
 
 
