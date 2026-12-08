@@ -2242,7 +2242,7 @@ function renderDocs(el) {
       <div style="grid-column:1/-1"><label class="f" for="pd-title">العنوان</label><input type="text" id="pd-title" placeholder="مثال: أمر الإسناد الرئيسي رقم …"></div>
       <div style="grid-column:1/-1"><input type="file" id="pd-file" accept="application/pdf,.pdf"></div></div>
       <div class="acts"><button type="button" class="primary" data-pe="upload">⬆ رفع المستند</button></div>
-      ${online ? '<p class="note">بيتحفظ أونلاين مع المشروع ويقدر يشوفه أي مستخدم مصرّح له (حد أقصى 12 ميجا للملف).</p>' : '<p class="note">الملف هيتحفظ على هذا الجهاز فقط (مفيش ربط أونلاين).</p>'}<div class="msg" id="pe-err" hidden></div>` : ''}
+      ${online ? '<p class="note">بيتحفظ أونلاين مع المشروع ويقدر يشوفه أي مستخدم مصرّح له (حد أقصى 50 ميجا للملف).</p>' : '<p class="note">الملف هيتحفظ على هذا الجهاز فقط (مفيش ربط أونلاين).</p>'}<div class="msg" id="pe-err" hidden></div>` : ''}
     ${isAdmin ? `<details class="locd"><summary>☁ إضافة مستند من Google Drive (خاص)</summary><div class="inputs"><div><label class="f" for="pl-kind">نوع المستند</label><select id="pl-kind">${Object.keys(DOC_KINDS).map((k) => `<option value="${k}">${DOC_KINDS[k]}</option>`).join('')}</select></div><div><label class="f" for="pl-ref">أمر الإسناد المرتبط (اختياري)</label><select id="pl-ref"><option value="">—</option>${ORDERS.map((o) => `<option>${esc(o)}</option>`).join('')}</select></div><div style="grid-column:1/-1"><label class="f" for="pl-title">العنوان</label><input type="text" id="pl-title"></div><div style="grid-column:1/-1"><label class="f" for="pl-url">رابط الملف أو رقمه (ID)</label><input type="text" id="pl-url" style="direction:ltr" placeholder="https://drive.google.com/file/d/…"></div></div><p class="note">الملف يفضل خاص (مشارك مع حساب خدمة البرنامج بس)، والبرنامج بيجيبه من السيرفر بعد ما يتأكد من صلاحية المستخدم.</p><div class="acts"><button type="button" class="primary" data-pe="laddlink">إضافة الرابط</button></div><div class="msg" id="pl-err" hidden></div></details>` : ''}<div class="acts" style="flex-wrap:wrap"><button type="button" class="small ${pe.dk ? 'ghost' : ''}" data-pe="dk" data-k="">الكل (${dsAll.length})</button>${Object.keys(DOC_KINDS).map((k) => `<button type="button" class="small ${pe.dk === k ? '' : 'ghost'}" data-pe="dk" data-k="${k}">${DOC_KINDS[k]} (${dsAll.filter((d) => d.kind === k).length})</button>`).join('')}</div>
     <h4 style="margin:14px 0 8px">المستندات (${ds.length})</h4>
     ${ds.map((d) => `<div class="prow"><div class="pdi"><b>${esc(d.name)}</b><span class="note">${DOC_KINDS[d.kind] || ''}${d.ref ? ' · ' + esc(d.ref) : ''} · ${d.drive ? '☁ Google Drive' : fmtS(d.size || 0)} · ${fmtD(d.at)}${d.local ? ' · على هذا الجهاز' : offSet.has(d.fid) ? ' · ✓ متاح بدون نت' : ''}</span></div><button type="button" class="small" data-pe="dview" data-c="${esc(d.code)}">فتح</button>${isAdmin ? `<button type="button" class="small ghost danger" data-pe="ddel" data-c="${esc(d.code)}">✕</button>` : ''}</div>`).join('') || '<div class="empty-state">مفيش مستندات مرفوعة لسه.</div>'}</div>`;
@@ -2271,17 +2271,17 @@ const fileB64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r
 async function peUpload() {
   const f = $('pd-file').files[0], err = $('pe-err'), fail = (m) => { err.textContent = m; err.hidden = false; };
   if (!f) return fail('اختر ملف PDF.'); if (!/pdf$/i.test(f.name) && f.type !== 'application/pdf') return fail('الملف لازم يكون PDF.');
-  const online = store && store.kind === 'supa'; if (f.size > (online ? 12 : 40) * 1048576) return fail('الحجم أكبر من ' + (online ? 12 : 40) + ' ميجا.');
+  const online = store && store.kind === 'supa'; if (f.size > (online ? 50 : 40) * 1048576) return fail('الحجم أكبر من ' + (online ? 50 : 40) + ' ميجا.');
   const id = rid('d'), local = !online, btn = $('projEd').querySelector('[data-pe=upload]'); btn.disabled = true; btn.textContent = 'جاري الرفع…';
   try {
     const doc = { code: `PDOC-${curPid}-${id}`, pdoc: curPid, name: $('pd-title').value.trim() || f.name.replace(/\.pdf$/i, ''), kind: $('pd-kind').value, ref: $('pd-ref').value, size: f.size, local, at: new Date().toISOString(), by: whoAmI() };
     const dv = local ? null : await driveUp(f, btn);
     if (local) { doc.path = `${curPid}/${id}`; await idbDo('readwrite', (os) => os.put(f, doc.path)); }
     else if (dv) { doc.drive = true; doc.fid = dv; }
-    else { doc.fid = id; const b64 = await fileB64(f), CH = 500000, n = Math.ceil(b64.length / CH);
+    else { if (f.size > 12 * 1048576) throw { big: 1 }; doc.fid = id; const b64 = await fileB64(f), CH = 500000, n = Math.ceil(b64.length / CH);
       for (let i = 0; i < n; i++) { btn.textContent = `جاري الرفع… ${i + 1}/${n}`; await sb('/rest/v1/hasr_catalog?on_conflict=code', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ code: `PDFC-${id}-${String(i).padStart(4, '0')}`, data: { code: `PDFC-${id}-${String(i).padStart(4, '0')}`, pdfc: id, d: b64.slice(i * CH, (i + 1) * CH) }, updated_at: new Date().toISOString() }]) }); } }
     await store.setCat(doc.code, doc); cat.set(doc.code, doc); toast('اتحفظ المستند ✓'); renderPE();
-  } catch (e) { btn.disabled = false; btn.textContent = '⬆ رفع المستند'; fail(e && e.status === 403 ? 'الصلاحية للأدمن بس.' : 'تعذر الرفع — تأكد من الاتصال وحاول تاني.'); }
+  } catch (e) { btn.disabled = false; btn.textContent = '⬆ رفع المستند'; fail(e && e.big ? 'الرفع على Google Drive مش متاح دلوقتي، والملفات فوق 12 ميجا محتاجة الرفع على Drive — حاول تاني أو تواصل مع المسؤول.' : e && e.status === 403 ? 'الصلاحية للأدمن بس.' : 'تعذر الرفع — تأكد من الاتصال وحاول تاني.'); }
 }
 async function peViewDoc(code) {
   const d = cat.get(code); if (!d) return; toast('جاري فتح المستند…');
@@ -4030,7 +4030,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.08-1222';
+const HASR_WEB_VER = '2026.12.08-1224';
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
