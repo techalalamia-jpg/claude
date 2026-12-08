@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, master]
     paths:
+      - "VERSION"
       - "hasr-desktop/**"
       - "hasr-app/www/index.html"
       - ".github/workflows/build-hasr-exe.yml"
@@ -40,10 +41,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp hasr-desktop/dist/Maktab-Fanni.exe Maktab-Fanni.exe
-          cp hasr-desktop/dist/Maktab-Fanni-Setup.exe Maktab-Fanni-Setup.exe
+          V=$(printf "v%02d" "$(cat VERSION)")
+          cp hasr-desktop/dist/Maktab-Fanni.exe "Maktab-Fanni-$V.exe"
+          cp hasr-desktop/dist/Maktab-Fanni-Setup.exe "Maktab-Fanni-Setup-$V.exe"
           cp hasr-app/www/index.html index.html
           gh release delete hasr-exe-latest --yes --cleanup-tag || true
-          gh release create hasr-exe-latest Maktab-Fanni-Setup.exe Maktab-Fanni.exe --title "المكتب الفني - برنامج ويندوز" --notes "Maktab-Fanni-Setup.exe: مثبّت يُنصّب البرنامج على الجهاز (اختصار سطح المكتب + قائمة ابدأ). Maktab-Fanni.exe: نسخة محمولة بدون تثبيت. البرنامج يتصل بالسحابة والحفظ أونلاين، ويحدّث نفسه عند فتحه."
+          gh release create hasr-exe-latest "Maktab-Fanni-Setup-$V.exe" "Maktab-Fanni-$V.exe" --title "المكتب الفني - برنامج ويندوز $V" --notes "Maktab-Fanni-Setup-vNN.exe: مثبّت يُنصّب البرنامج على الجهاز (اختصار سطح المكتب + قائمة ابدأ). Maktab-Fanni-vNN.exe: نسخة محمولة بدون تثبيت. البرنامج يتصل بالسحابة والحفظ أونلاين، ويحدّث نفسه عند فتحه."
           gh release delete hasr-web-latest --yes --cleanup-tag || true
           gh release create hasr-web-latest index.html --title "web copy" --notes "نسخة الواجهة التي يحمّلها البرنامج تلقائياً."

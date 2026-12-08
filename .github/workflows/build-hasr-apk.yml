@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, master]
     paths:
+      - "VERSION"
       - "hasr-app/**"
       - ".github/workflows/build-hasr-apk.yml"
   workflow_dispatch:
@@ -60,8 +61,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: ${{ github.workspace }}
         run: |
-          cp hasr-app/android/app/build/outputs/apk/debug/app-debug.apk hasr.apk
+          V=$(printf "v%02d" "$(cat VERSION)")
+          cp hasr-app/android/app/build/outputs/apk/debug/app-debug.apk "hasr-$V.apk"
           gh release delete hasr-apk-latest --yes --cleanup-tag || true
-          gh release create hasr-apk-latest hasr.apk \
-            --title "حصر المستخلصات - APK" \
-            --notes "نزّل hasr.apk وثبّته على الأندرويد (فعّل التثبيت من مصادر غير معروفة). نفس بيانات البرنامج على السحابة — سجّل دخولك بنفس الإيميل."
+          gh release create hasr-apk-latest "hasr-$V.apk" \
+            --title "حصر المستخلصات - APK $V" \
+            --notes "نزّل ملف hasr-vNN.apk وثبّته على الأندرويد (فعّل التثبيت من مصادر غير معروفة). نفس بيانات البرنامج على السحابة — سجّل دخولك بنفس الإيميل."
