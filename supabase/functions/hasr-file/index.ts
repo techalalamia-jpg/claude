@@ -43,7 +43,7 @@ async function userToken(): Promise<string> {
     body: new URLSearchParams({ client_id: id, client_secret: sec, refresh_token: rt, grant_type: "refresh_token" }),
   });
   const j = await r.json();
-  if (!j.access_token) throw new Error("user-auth");
+  if (!j.access_token) throw new Error("user-auth " + (j.error || "") + " " + (j.error_description || ""));
   return j.access_token;
 }
 const deny = (s: number, m: string) => new Response(m, { status: s, headers: CORS });
@@ -93,6 +93,7 @@ Deno.serve(async (req) => {
     if (!r.ok) return deny(r.status === 404 ? 404 : 502, "drive " + r.status);
     return new Response(r.body, { headers: { ...CORS, "Content-Type": "application/pdf", "Cache-Control": "private, no-store" } });
   } catch (e) {
-    return deny(500, "error");
+    console.error(String(e));
+    return deny(500, "error: " + String((e && (e as Error).message) || e).slice(0, 200));
   }
 });
