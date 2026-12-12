@@ -955,7 +955,7 @@ table.mini.hist tr.cur td { background: var(--brass-soft) !important; }
         <div class="grow combo"><label class="f" for="flt">بحث في البنود المحفوظة</label><input type="text" id="flt" autocomplete="off" placeholder="كود أو جزء من البيان" role="combobox" aria-expanded="false"><ul class="pop" id="fltPop" role="listbox" hidden></ul></div>
         <label class="chk"><input type="checkbox" id="onlyDiff"> اللي فيها فرق فقط</label>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span class="f" style="margin:0">أعمدة الجدول:</span><label class="chk"><input type="checkbox" id="fHs" checked> حصر فعلي</label><label class="chk"><input type="checkbox" id="fWs" checked> كمية مستخلص</label><label class="chk"><input type="checkbox" id="fSt" checked> تشوين</label></div>
-        <div><label class="f" for="itSort">الترتيب</label><select id="itSort"><option value="qd">كمية المقايسة — الأكبر أولًا</option><option value="qa">كمية المقايسة — الأصغر أولًا</option><option value="code">الكود</option><option value="upd">آخر تعديل</option></select></div>
+        <div><label class="f" for="itSort">الترتيب</label><select id="itSort"><option value="code">الكود</option><option value="upd">آخر تعديل</option></select></div>
         <button type="button" id="itXls" class="small">⬇ تصدير إكسيل</button>
       </div>
       <div class="typecards" id="itTypeCards"></div>
@@ -1280,11 +1280,11 @@ $('subTabs').addEventListener('click', (ev) => { const b = ev.target.closest('bu
 let itType = '';
 function renderItems() {
   const toks = norm($('flt').value).split(/\s+/).filter(Boolean), only = $('onlyDiff').checked;
-  const itAll = [...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff) && itRowOk(S));
+  const itAll = itAllList().filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff) && itRowOk(S));
   $('itTypeCards').innerHTML = [''].concat(TYPES_()).map((ty) => { const n = itAll.filter((S) => !ty || S.item.t === ty).length; return `<button type="button" class="tcard" data-ittype="${esc(ty)}" aria-pressed="${itType === ty}"><span class="ic">${ty ? (ICON[ty] || '📦') : '📚'}</span><b>${ty || 'الكل'}</b><span class="num">${n} بند</span></button>`; }).join('');
   const list = itSorted(itAll.filter((S) => !itType || S.item.t === itType));
-  $('tabCount').textContent = '(' + items.size + ')';
-  if (!items.size) { $('itemsList').innerHTML = '<div class="empty-state"><b>لسه مفيش بنود محفوظة</b>اكتب كود البند أو جزء من البيان في خانة البحث فوق، واختاره، واكتب الحصر ومستخلص الأعمال، وبعدين دوس «حفظ».</div>'; return; }
+  $('tabCount').textContent = '(' + DB.length + ')';
+  if (false) { $('itemsList').innerHTML = '<div class="empty-state"><b>لسه مفيش بنود محفوظة</b>اكتب كود البند أو جزء من البيان في خانة البحث فوق، واختاره، واكتب الحصر ومستخلص الأعمال، وبعدين دوس «حفظ».</div>'; return; }
   if (!list.length) { $('itemsList').innerHTML = '<div class="empty-state"><b>مفيش بنود مطابقة</b>غيّر البحث أو شيل فلتر «فيه فرق».</div>'; return; }
   const dtd = (c) => (c.diff == null ? '<td>—</td>' : c.hasDiff ? `<td class="num ${c.diff > 0 ? 'dpos' : 'dneg'}">${sgn(c.diff)}</td>` : '<td class="num deq">مطابق</td>');
   $('itemsList').innerHTML = `<table><thead><tr><th>الكود</th><th>البيان</th><th>الوحدة</th><th>الحصر</th><th>مستخلص أعمال</th><th>تشوين</th><th>الفرق</th><th>مجموع التعاقدي</th><th>الحصر − التعاقدي</th><th class="mny">قيمة الحصر</th><th>آخر تعديل</th></tr></thead><tbody>${list.map((S) => { const c = S.c; const tq = catQty(S.item, ''), dq = c.hs == null ? null : c.hs - tq;
@@ -4034,7 +4034,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.12-1531';
+const HASR_WEB_VER = '2026.12.12-1646';
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
@@ -4341,6 +4341,12 @@ document.addEventListener('change', (ev) => {
 
 /* ===== الحصر: ترتيب بكمية المقايسة + فلتر (حصر/مستخلص/تشوين) + تصدير إكسيل ===== */
 const itRowOk = () => true;
+/* كل بنود المقايسة تظهر في الحصر، حتى اللي لسه مفيش فيها كميات */
+function itAllList() {
+  const out = [...items.values()], seen = new Set(out.map((S) => S.code));
+  DB.forEach((it) => { if (seen.has(it.c)) return; const S = { code: it.c, id: docId(curPid, it.c), item: it, direct: null, v: {}, must: null, stock: null, astock: null, updatedAt: null, history: [] }; S.c = compute(S, it); out.push(S); });
+  return out;
+}
 /* إخفاء/إظهار أعمدة الحصر والمستخلص والتشوين (والأعمدة المبنية عليها) */
 function itCols() { const h = !$('fHs') || $('fHs').checked, w = !$('fWs') || $('fWs').checked, s = !$('fSt') || $('fSt').checked; return { hs: h, ws: w, st: s, diff: h && w, dq: h, val: h }; }
 function itApplyCols() {
@@ -4349,12 +4355,12 @@ function itApplyCols() {
   st.textContent = hide.map((n) => `#itemsList th:nth-child(${n}),#itemsList td:nth-child(${n})`).join(',') + (hide.length ? '{display:none}' : '');
 }
 function itSorted(list) {
-  const m = ($('itSort') && $('itSort').value) || 'qd', tq = (S) => catQty(S.item, ''), cd = (a, b) => String(a.code).localeCompare(String(b.code), 'en', { numeric: true });
+  const m = ($('itSort') && $('itSort').value) || 'code', tq = (S) => catQty(S.item, ''), cd = (a, b) => String(a.code).localeCompare(String(b.code), 'en', { numeric: true });
   return list.slice().sort(m === 'qd' ? (a, b) => (tq(b) - tq(a)) || cd(a, b) : m === 'qa' ? (a, b) => (tq(a) - tq(b)) || cd(a, b) : m === 'code' ? cd : (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 function itCurrentList() {
   const toks = norm($('flt').value).split(/\s+/).filter(Boolean), only = $('onlyDiff').checked;
-  return itSorted([...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff) && itRowOk(S) && (!itType || S.item.t === itType)));
+  return itSorted(itAllList().filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff) && itRowOk(S) && (!itType || S.item.t === itType)));
 }
 async function exportItemsXlsx() {
   const list = itCurrentList(); if (!list.length) return toast('مفيش بنود في الجدول للتصدير');
