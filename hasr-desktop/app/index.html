@@ -954,6 +954,9 @@ table.mini.hist tr.cur td { background: var(--brass-soft) !important; }
       <div class="fltrow">
         <div class="grow combo"><label class="f" for="flt">بحث في البنود المحفوظة</label><input type="text" id="flt" autocomplete="off" placeholder="كود أو جزء من البيان" role="combobox" aria-expanded="false"><ul class="pop" id="fltPop" role="listbox" hidden></ul></div>
         <label class="chk"><input type="checkbox" id="onlyDiff"> اللي فيها فرق فقط</label>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span class="f" style="margin:0">أعمدة الجدول:</span><label class="chk"><input type="checkbox" id="fHs" checked> حصر فعلي</label><label class="chk"><input type="checkbox" id="fWs" checked> كمية مستخلص</label><label class="chk"><input type="checkbox" id="fSt" checked> تشوين</label></div>
+        <div><label class="f" for="itSort">الترتيب</label><select id="itSort"><option value="qd">كمية المقايسة — الأكبر أولًا</option><option value="qa">كمية المقايسة — الأصغر أولًا</option><option value="code">الكود</option><option value="upd">آخر تعديل</option></select></div>
+        <button type="button" id="itXls" class="small">⬇ تصدير إكسيل</button>
       </div>
       <div class="typecards" id="itTypeCards"></div>
       <div class="list" id="itemsList"></div>
@@ -1277,10 +1280,9 @@ $('subTabs').addEventListener('click', (ev) => { const b = ev.target.closest('bu
 let itType = '';
 function renderItems() {
   const toks = norm($('flt').value).split(/\s+/).filter(Boolean), only = $('onlyDiff').checked;
-  const itAll = [...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff));
+  const itAll = [...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff) && itRowOk(S));
   $('itTypeCards').innerHTML = [''].concat(TYPES_()).map((ty) => { const n = itAll.filter((S) => !ty || S.item.t === ty).length; return `<button type="button" class="tcard" data-ittype="${esc(ty)}" aria-pressed="${itType === ty}"><span class="ic">${ty ? (ICON[ty] || '📦') : '📚'}</span><b>${ty || 'الكل'}</b><span class="num">${n} بند</span></button>`; }).join('');
-  const list = itAll.filter((S) => !itType || S.item.t === itType)
-    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const list = itSorted(itAll.filter((S) => !itType || S.item.t === itType));
   $('tabCount').textContent = '(' + items.size + ')';
   if (!items.size) { $('itemsList').innerHTML = '<div class="empty-state"><b>لسه مفيش بنود محفوظة</b>اكتب كود البند أو جزء من البيان في خانة البحث فوق، واختاره، واكتب الحصر ومستخلص الأعمال، وبعدين دوس «حفظ».</div>'; return; }
   if (!list.length) { $('itemsList').innerHTML = '<div class="empty-state"><b>مفيش بنود مطابقة</b>غيّر البحث أو شيل فلتر «فيه فرق».</div>'; return; }
@@ -4032,7 +4034,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.09-1529';
+const HASR_WEB_VER = '2026.12.12-1531';
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
@@ -4336,6 +4338,53 @@ document.addEventListener('change', (ev) => {
   const i = ev.target.closest && ev.target.closest('[data-spu]'); if (!i || !i.files || !i.files[0]) return;
   const f = i.files[0]; stmtPdfUp(f, i.dataset.spu, i.dataset.spl, i.dataset.spk); i.value = '';
 }, true);
+
+/* ===== الحصر: ترتيب بكمية المقايسة + فلتر (حصر/مستخلص/تشوين) + تصدير إكسيل ===== */
+const itRowOk = () => true;
+/* إخفاء/إظهار أعمدة الحصر والمستخلص والتشوين (والأعمدة المبنية عليها) */
+function itCols() { const h = !$('fHs') || $('fHs').checked, w = !$('fWs') || $('fWs').checked, s = !$('fSt') || $('fSt').checked; return { hs: h, ws: w, st: s, diff: h && w, dq: h, val: h }; }
+function itApplyCols() {
+  const c = itCols(), hide = []; if (!c.hs) hide.push(4); if (!c.ws) hide.push(5); if (!c.st) hide.push(6); if (!c.diff) hide.push(7); if (!c.dq) hide.push(9); if (!c.val) hide.push(10);
+  let st = document.getElementById('itColCss'); if (!st) { st = document.createElement('style'); st.id = 'itColCss'; document.head.appendChild(st); }
+  st.textContent = hide.map((n) => `#itemsList th:nth-child(${n}),#itemsList td:nth-child(${n})`).join(',') + (hide.length ? '{display:none}' : '');
+}
+function itSorted(list) {
+  const m = ($('itSort') && $('itSort').value) || 'qd', tq = (S) => catQty(S.item, ''), cd = (a, b) => String(a.code).localeCompare(String(b.code), 'en', { numeric: true });
+  return list.slice().sort(m === 'qd' ? (a, b) => (tq(b) - tq(a)) || cd(a, b) : m === 'qa' ? (a, b) => (tq(a) - tq(b)) || cd(a, b) : m === 'code' ? cd : (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+}
+function itCurrentList() {
+  const toks = norm($('flt').value).split(/\s+/).filter(Boolean), only = $('onlyDiff').checked;
+  return itSorted([...items.values()].filter((S) => (!toks.length || toks.every((t) => S.item.key.includes(t))) && (!only || S.c.hasDiff) && itRowOk(S) && (!itType || S.item.t === itType)));
+}
+async function exportItemsXlsx() {
+  const list = itCurrentList(); if (!list.length) return toast('مفيش بنود في الجدول للتصدير');
+  toast('جاري تجهيز ملف الإكسيل…');
+  try { await loadExcelJS(); } catch (e) { return toast('تعذر تحميل مكتبة الإكسيل — اتأكد من النت'); }
+  const wb = new ExcelJS.Workbook(); wb.creator = 'المكتب الفني';
+  const ws = wb.addWorksheet('الحصر', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  const vc = itCols(), cols = [['الكود', 12, (S) => S.code], ['النوع', 14, (S) => S.item.t || ''], ['البيان', 60, (S) => S.item.d], ['الوحدة', 9, (S) => S.item.u]];
+  if (vc.hs) cols.push(['الحصر', 12, (S) => (S.c.hs == null ? null : +S.c.hs)]);
+  if (vc.ws) cols.push(['مستخلص أعمال', 14, (S) => (S.c.ws == null ? null : +S.c.ws)]);
+  if (vc.st) cols.push(['تشوين', 12, (S) => (S.c.st == null ? null : +S.c.st)]);
+  if (vc.diff) cols.push(['الفرق', 12, (S) => (S.c.diff == null ? null : +S.c.diff)]);
+  cols.push(['مجموع التعاقدي', 15, (S) => +catQty(S.item, '')]);
+  if (vc.dq) cols.push(['الحصر − التعاقدي', 16, (S) => (S.c.hs == null ? null : +(S.c.hs - catQty(S.item, '')))]);
+  if (vc.val && !moneyHidden) cols.push(['قيمة الحصر', 16, (S) => +S.c.valH || 0]);
+  ws.columns = cols.map(([header, width]) => ({ header, width }));
+  const thin = { style: 'thin', color: { argb: 'FF9AA6B8' } };
+  list.forEach((S) => ws.addRow(cols.map((c) => c[2](S))));
+  const hr = ws.getRow(1); hr.height = 24;
+  hr.eachCell((cell) => { cell.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF253449' } }; cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+  ws.eachRow((row, i) => { if (i === 1) return; row.eachCell({ includeEmpty: true }, (cell, n) => { cell.font = { name: 'Arial', size: 10 }; cell.border = { top: thin, left: thin, bottom: thin, right: thin }; cell.alignment = n === 3 ? { wrapText: true, vertical: 'middle', horizontal: 'right' } : { vertical: 'middle', horizontal: n <= 2 || n === 4 ? 'center' : 'right' }; if (n >= 5) cell.numFmt = '#,##0.###'; }); });
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
+  const buf = await wb.xlsx.writeBuffer(), u = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), a = document.createElement('a');
+  a.href = u; a.download = 'الحصر-' + new Date().toISOString().slice(0, 10) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 8000);
+  toast('اتصدّر ' + list.length + ' بند ✓');
+}
+['fHs', 'fWs', 'fSt'].forEach((id) => { const e = $(id); if (e) e.addEventListener('change', itApplyCols); });
+if ($('itSort')) $('itSort').addEventListener('change', renderItems);
+itApplyCols();
+if ($('itXls')) $('itXls').addEventListener('click', exportItemsXlsx);
 
 
 /* ---------- settings + start ---------- */
