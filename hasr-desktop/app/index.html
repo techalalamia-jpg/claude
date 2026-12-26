@@ -3432,7 +3432,7 @@ const facSum = (els) => (els || []).reduce((s, e) => s + (+e[1] || 0), 0);
 const sameEls = (a, b) => { const k = (x) => JSON.stringify((x || []).map((e) => [String(e[0]).trim(), Math.round((+e[1] || 0) * 1e4)]).sort()); return k(a) === k(b); };
 /* معاملات التغير ثابتة للبند الواحد في المشروع (بتتعدل من المقايسات أو من «معاملات التغير») وأي تعديل بيأثر على كل المستخلصات.
    النسب المكتوبة في ملف مستخلص مستورد بتتحفظ للمقارنة بس، وبتتستخدم مؤقتاً لو البند لسه مالوش معاملات. */
-function lineFactors(L, F) { F = F || frqFac(); const ap = L.c && F.fx[L.c]; if (ap && ap.length) return { els: ap, from: 'ap' }; if (L.el && L.el.length) return { els: L.el, from: 'file' }; return { els: [], from: 'none' }; }
+function lineFactors(L, F) { F = F || frqFac(); if (L.fe && L.el && L.el.length) return { els: L.el, from: 'file' }; const ap = L.c && F.fx[L.c]; if (ap && ap.length) return { els: ap, from: 'ap' }; if (L.el && L.el.length) return { els: L.el, from: 'file' }; return { els: [], from: 'none' }; }
 const lineKey = (L) => (L.c || (L.t + '|' + L.n)) + '|' + (L.w === 's' ? 's' : 'w') + '|' + (L.o || '');
 function prevOf(S) {
   let mx = -1; const all = frqStmts(S.fp || frqPid()); all.forEach((x) => { if (x.code !== S.code && (x.no || 0) < (S.no || 0) && (x.no || 0) > mx) mx = x.no || 0; });
@@ -3456,7 +3456,7 @@ function calcLine(L, S, F, dates) {
   const N = (+L.G || 0) * (+L.J || 0) - (+L.E || 0) * (+L.I || 0);
   let tot = 0; const miss = [];
   const rows = f.els.map(([n, p]) => {
-    const k = idxVal(n, base), l = idxVal(n, cur); let m = null, v = 0;
+    const k = idxVal(n, (L.eb && L.eb[n]) || base), l = idxVal(n, cur); let m = null, v = 0;
     if (k != null && l != null && k !== 0) { m = (l - k) / k; v = N * m * (+L.H || 0) * (+p || 0); } else miss.push(n);
     tot += v; return { n, p: +p || 0, k, l, m, v };
   });
@@ -3534,27 +3534,47 @@ function priceFor(it, o) { if (!it) return null; for (let k = 0; k < 7; k++) if 
 
 /* ---------- قراءة ملفات الإكسيل ---------- */
 const cellN = (v) => { if (v === '' || v == null) return null; const x = parseFloat(String(v).replace(/,/g, '')); return isNaN(x) ? null : x; };
-function parseStmtSheets(sheets) {
-  const sh = sheets.find((s) => String((s.rows[3] || [])[0] || '').trim().startsWith('رقم البند')) || sheets.find((s) => s.rows.slice(0, 8).some((r) => String(r[0] || '').includes('رقم البند')));
-  if (!sh) return null;
-  const R = sh.rows; let hr = R.findIndex((r) => String(r[0] || '').includes('رقم البند'));
-  const lines = []; let part = 'w', sec = null, cur = null;
+function stmtHdrOf(sh) {
+  const R = sh.rows;
+  for (let r = 0; r < Math.min(10, R.length); r++) { const c = (R[r] || []).findIndex((x, i) => i < 3 && String(x || '').trim().startsWith('رقم البند')); if (c >= 0) return { hr: r, off: c }; }
+  return null;
+}
+function parseStmtSheet(sh) {
+  const H = stmtHdrOf(sh); if (!H) return null;
+  const R = sh.rows, hr = H.hr, off = H.off, lines = []; let part = 'w', sec = null, cur = null, grp = '';
   const row5 = R[hr + 1] || [];
-  /* شكلين للشيت: أول مستخلص (كمية مستحقة + نسبة صرف بس) والمستخلصات اللي بعده (سابقة + إجمالي + نسبتين) */
-  const f1 = /المستحق/.test(String((R[hr] || [])[4] || '')) && !/السابق/.test(String((R[hr] || [])[4] || ''));
-  const meta = f1 ? { sheet: sh.name, first: true, no: cellN((R[0] || [])[6]), base: parseArMonth(row5[6]), month: parseArMonth(row5[7]) }
-    : { sheet: sh.name, no: cellN((R[0] || [])[9]), base: parseArMonth(row5[10]), month: parseArMonth(row5[11]) };
+  /* شكلين للشيت: أول مستخلص (كمية مستحقة + نسبة صرف بس) والمستخلصات اللي بعده (سابقة + إجمالي + نسبتين) — وشيت المكمل بيبدأ بعمود زيادة (مسلسل) */
+  const f1 = /المستحق/.test(String((R[hr] || [])[4 + off] || '')) && !/السابق/.test(String((R[hr] || [])[4 + off] || ''));
+  const meta = f1 ? { sheet: sh.name, first: true, no: cellN((R[0] || [])[6 + off]), base: parseArMonth(row5[6 + off]), month: parseArMonth(row5[7 + off]) }
+    : { sheet: sh.name, no: cellN((R[0] || [])[9 + off]), base: parseArMonth(row5[10 + off]), month: parseArMonth(row5[11 + off]) };
   for (let r = hr + 1; r < R.length; r++) {
-    const x = R[r] || [], a = String(x[0] ?? '').trim(), b = String(x[1] ?? '').trim(), c = String(x[2] ?? '').trim(), d = cellN(x[3]);
+    const x = (R[r] || []).slice(off), a = String(x[0] ?? '').trim(), b = String(x[1] ?? '').trim(), c = String(x[2] ?? '').trim(), d = cellN(x[3]);
     const txt = a + ' ' + b;
+    if (!c && /المتجاوز/.test(txt)) { grp = 'تجاوز'; cur = null; continue; }
+    if (!c && /المستجد/.test(txt)) { grp = 'مستجد'; cur = null; continue; }
     if (!c && /تشوين/.test(txt)) { part = 's'; cur = null; continue; }
     if (!c && /إجمالي|اجمالي|الإجمالي|الاجمالي/.test(txt)) { cur = null; continue; }
     if ((a || b) && !c && d == null) { const s = secOf(txt); if (s) { sec = s; cur = null; } continue; }
     if (c && a) { cur = f1 ? { w: part, t: sec, n: a, d: b, el: [], E: 0, G: cellN(x[4]), H: cellN(x[5]), I: 0, J: cellN(x[10]), O: 0 }
-      : { w: part, t: sec, n: a, d: b, el: [], E: cellN(x[4]), G: cellN(x[6]), H: cellN(x[7]), I: cellN(x[8]), J: cellN(x[9]), O: 0 }; lines.push(cur); }
-    if (c && cur) { cur.el.push([c, d == null ? 0 : Math.round(d * 1e6) / 1e6]); const o = cellN(x[f1 ? 11 : 14]); if (o != null) cur.O += o; }
+      : { w: part, t: sec, n: a, d: b, el: [], E: cellN(x[4]), G: cellN(x[6]), H: cellN(x[7]), I: cellN(x[8]), J: cellN(x[9]), O: 0 }; if (grp) cur.g = grp; lines.push(cur); }
+    if (c && cur) { cur.el.push([c, d == null ? 0 : Math.round(d * 1e6) / 1e6]); if (!f1) { const op = cellN(x[10]); if (op != null) (cur.op || (cur.op = [])).push([c, op]); } const o = cellN(x[f1 ? 11 : 14]); if (o != null) cur.O += o; }
   }
   return { meta, lines };
+}
+function parseStmtSheets(sheets) {
+  const sh = sheets.find((s) => String((s.rows[3] || [])[0] || '').trim().startsWith('رقم البند')) || sheets.find((s) => s.rows.slice(0, 8).some((r) => String(r[0] || '').includes('رقم البند')));
+  return sh ? parseStmtSheet(sh) : null;
+}
+/* ملف فيه شيت الأصلي وشيت المكمل (أو أكتر): بنقراهم كلهم مرة واحدة حسب اسم الشيت */
+function parseStmtBook(sheets) {
+  const out = [];
+  for (const sh of sheets) {
+    const nm = String(sh.name || ''); if (!/جاري/.test(nm) || !/مقايس/.test(nm) || /درافت/.test(nm)) continue;
+    const P = parseStmtSheet(sh); if (!P || !P.lines.length) continue;
+    const m = /مكمل\s*(\d+)?/.exec(nm), no = (/جاري\s*(\d+)/.exec(nm) || [])[1];
+    out.push(m ? { role: 'sup', sup: +(m[1] || 1), no: no ? +no : null, P, name: nm.trim() } : { role: 'main', no: no ? +no : P.meta.no, P, name: nm.trim() });
+  }
+  return out;
 }
 function parseIdxSheets(sheets) {
   for (const sh of sheets) {
@@ -3823,13 +3843,72 @@ async function newStmt() {
   try { await frqSave(S); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; }
   toast(prev ? `اتعمل جاري ${no} من جاري ${prev.no}: الكميات والنسب السابقة اتنقلت` : 'اتعمل مستخلص جديد'); frqGo('stmt', S.code);
 }
+/* شهر الأساس لبند في المكمل: الشهر اللي الرقم القياسي فيه = «السعر عند الفتح» المكتوب في الملف لعناصر البند */
+function baseMonthOf(x) {
+  if (!x.op || !x.op.length) return null; const votes = {}, months = Object.keys(frqIdx().v).length ? [...new Set(Object.values(frqIdx().v).flatMap((r) => Object.keys(r)))] : [];
+  x.op.forEach(([n, v]) => { months.forEach((m) => { const iv = idxVal(n, m); if (iv != null && Math.abs(iv - v) < 0.06) votes[m] = (votes[m] || 0) + 1; }); });
+  const best = Object.entries(votes).sort((p, q) => q[1] - p[1])[0]; return best ? best[0] : null;
+}
+async function orderLabelFor(m) {
+  const od = frqOrd(); let lab = ORDERS.find((o) => od.dates[o] === m); if (lab) return lab;
+  lab = ORDERS.find((o) => !od.dates[o]); if (!lab) return null;
+  const D = JSON.parse(JSON.stringify(od)); D.dates[lab] = m; try { await frqSave(D); } catch (e) { return null; } return lab;
+}
+const allMonths = () => [...new Set(Object.values(frqIdx().v).flatMap((r) => Object.keys(r)))].sort();
+async function stmtLinesFrom(P, newO) {
+  /* newO (للمكمل): أمر الإسناد بيتحدد من شهر الأساس المكتوب في الملف نفسه؛ وإلا السعر القديم (مطابق لشريحة) ياخد أمره القديم، والجديد ياخد أمر المكمل */
+  const lab = {}; if (newO) for (const x of P.lines) { const m = baseMonthOf(x); x._bm = m; if (m && !(m in lab)) lab[m] = await orderLabelFor(m); }
+  let linked = 0; const lines = P.lines.map((x) => { let m = matchItem(x.t, x.n, x.d, x.H); if (newO && x.g === 'مستجد' && m && !m.sure) m = null; const it = m ? m.it : null; if (it) linked++;
+    let o; if (newO) { let k = -1; if (it && x.H != null) for (let j = 0; j < 7; j++) if (it.p[j] > 0 && Math.abs(it.p[j] - x.H) < 0.01) { k = j; break; } o = (x._bm && lab[x._bm]) || (k >= 0 ? it.l[k] : newO); } else o = orderFor(it, x.H);
+    const L = { c: it ? it.c : null, t: x.t || (it && it.t) || '', n: x.n, d: x.d, u: it ? it.u : '', o, w: x.w, E: x.E, G: x.G, H: x.H, I: x.I, J: x.J, el: x.el, _keep: 1 }; if (x.g) L.g = x.g; if (m && !m.sure) L.lm = 1; if (newO && x.el && x.el.length) L.fe = 1;
+    if (newO && x.op) { const lb = frqOrd().dates[o] || null, eb = {}; x.op.forEach(([n, v]) => { const ms = allMonths().filter((mm) => { const iv = idxVal(n, mm); return iv != null && Math.abs(iv - v) < 0.06; }); const b = ms.includes(lb) ? lb : ms[0]; if (b && b !== lb) eb[n] = b; }); if (Object.keys(eb).length) L.eb = eb; }
+    return L; });
+  sortLines(lines); lines.forEach((L) => delete L._keep);
+  return { lines, linked, sumO: P.lines.reduce((s, x) => s + x.O, 0) };
+}
+/* أمر إسناد المكمل: اللي تاريخه = شهر الأساس في شيت المكمل، أو أول أمر مالوش تاريخ (بنسجله) */
+async function supOrderFor(P) {
+  const od = frqOrd(), base = P.meta.base; if (!base) return null;
+  let lab = ORDERS.find((o) => od.dates[o] === base); if (lab) return lab;
+  lab = ORDERS.find((o, i) => i > 0 && !od.dates[o]); if (!lab) return null;
+  const D = JSON.parse(JSON.stringify(od)); D.dates[lab] = base; try { await frqSave(D); } catch (e) { return null; } return lab;
+}
+/* ملف واحد فيه الأصلي والمكمل: كل شيت بيتحفظ جزء لوحده (الأصلي + المكمل 1 …) */
+async function importStmtBook(f, book, sheets) {
+  const mainB = book.find((b) => b.role === 'main'), no = (mainB && (mainB.P.meta.no || mainB.no)) || book[0].no;
+  if (!no) { toast('مقدرتش أعرف رقم المستخلص من أسماء الشيتات'); return; }
+  const exAll = frqStmts().filter((x) => (x.no || 0) === no);
+  if (exAll.length && !(await askConfirm(`جاري ${no} موجود بالفعل — تستبدل الأجزاء اللي في الملف ده (${book.map((b) => b.role === 'sup' ? 'المكمل ' + b.sup : 'الأصلي').join(' + ')}) ببياناته؟`, 'استبدال'))) return;
+  /* أرقام قياسية ناقصة في البرنامج وموجودة في شيت «الأرقام القياسية» بتاع الملف: بتتضاف (الخانات الفاضية بس) */
+  let idxAdded = 0;
+  try { const IP = sheets && parseIdxSheets(sheets);
+    if (IP) { const cur = frqIdx(), miss = []; IP.els.forEach(([n]) => Object.entries(IP.v[n] || {}).forEach(([m, x]) => { if (idxVal(n, m) == null && x != null && x !== '' && cur.v[n]) miss.push([n, m, +x]); }));
+      if (miss.length && await askConfirm(`شيت «الأرقام القياسية» في الملف فيه ${miss.length} قيمة ناقصة في برنامجك (عناصر موجودة عندك وشهور فاضية). تضيفها؟ (الخانات الفاضية بس — مفيش حاجة هتتغير)`, 'إضافة')) {
+        const D = { code: 'FRQ-IDX', frq: 'idx', els: JSON.parse(JSON.stringify(cur.els)), v: JSON.parse(JSON.stringify(cur.v)) };
+        miss.forEach(([n, m, x]) => { (D.v[n] || (D.v[n] = {}))[m] = x; idxAdded++; }); await frqSave(D); } } } catch (e) {}
+  const F = JSON.parse(JSON.stringify(frqFac())), _nm = idxNames(); let added = 0; const docs = [];
+  for (const b of book) {
+    const R = await stmtLinesFrom(b.P, b.role === 'sup' ? await supOrderFor(b.P) : null), sup = b.role === 'sup' ? b.sup : 0, ex = exAll.find((x) => (x.sup || 0) === sup);
+    R.lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9 && L.el.every((e) => _nm.includes(e[0]))) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
+    const S = { code: ex ? ex.code : 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: b.P.meta.month || '', lines: R.lines, src: f.name, fileTotal: R.sumO }; if (sup) S.sup = sup;
+    docs.push({ S, b, R });
+  }
+  const od = frqOrd(), base = mainB && mainB.P.meta.base; let setBase = false;
+  if (base && !od.dates[ORDERS[0]]) { const D = JSON.parse(JSON.stringify(od)); D.dates[ORDERS[0]] = base; try { await frqSave(D); setBase = true; } catch (e) {} }
+  try { if (added) await frqSave(F); for (const d of docs) await frqSave(d.S); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; }
+  const first = docs.find((d) => d.b.role === 'main') || docs[0];
+  frqDirty = false; frqView = 'stmt'; frqCode = first.S.code; frqDraft = JSON.parse(JSON.stringify(frqGetStmt(first.S.code))); frqOpen.clear(); renderFrq();
+  const rep = docs.map((d) => { const C = calcStmt(frqGetStmt(d.S.code)), diff = Math.abs(d.R.sumO - C.tot) > 0.5;
+    return `• ${d.b.role === 'sup' ? 'المكمل ' + d.b.sup : 'الأصلي'}: ${d.R.lines.length} بند (${d.R.linked} مربوط${d.R.lines.length - d.R.linked ? '، ' + (d.R.lines.length - d.R.linked) + ' مش مربوط' : ''}) — الملف ${fmtP(d.R.sumO)} / البرنامج ${fmtP(C.tot)} ${diff ? '⚠ فرق' : '✓'}`; }).join('\n');
+  await askConfirm(`اتحفظ جاري ${no}:\n${rep}${idxAdded ? `\nاتضاف ${idxAdded} رقم قياسي ناقص.` : ''}${added ? `\nاتضافت معاملات ${added} بند ماكانش ليهم معاملات.` : ''}${setBase ? `\nتاريخ «${ORDERS[0]}» اتسجل ${ymLabel(base)} من الملف.` : ''}\n\nتاب لكل جزء فوق (الأساسي / المكمل).`, 'تمام');
+}
 async function importStmtFile(into, opt) {
   const f = await pickFile('.xlsx,.xlsm'); if (!f) return;
-  let P; try { P = parseStmtSheets(await xlsxSheets(await f.arrayBuffer())); } catch (e) { toast('تعذر قراية الملف'); return; }
+  let P, book, _sheets; try { _sheets = await xlsxSheets(await f.arrayBuffer()); const sheets = _sheets; book = parseStmtBook(sheets); P = parseStmtSheets(sheets); } catch (e) { toast('تعذر قراية الملف'); return; }
+  if (!into && !(opt && opt.sup) && (book.length > 1 || book.some((b) => b.role === 'sup'))) return importStmtBook(f, book, _sheets);
+  if (opt && opt.sup) { const sb = book.find((b) => b.role === 'sup'); if (sb) P = sb.P; }
   if (!P || !P.lines.length) { toast('مالقيتش شيت مستخلص فروق أسعار (عمود «رقم البند» في الصف 4)'); return; }
-  let linked = 0; const lines = P.lines.map((x) => { const m = matchItem(x.t, x.n, x.d, x.H), it = m ? m.it : null; if (it) linked++; const o = orderFor(it, x.H);
-    const L = { c: it ? it.c : null, t: x.t || (it && it.t) || '', n: x.n, d: x.d, u: it ? it.u : '', o, w: x.w, E: x.E, G: x.G, H: x.H, I: x.I, J: x.J, el: x.el, _keep: 1 }; if (m && !m.sure) L.lm = 1; return L; });
-  sortLines(lines); lines.forEach((L) => delete L._keep);
+  const _R = await stmtLinesFrom(P, opt && opt.sup ? await supOrderFor(P) : null), lines = _R.lines, linked = _R.linked;
   const F = JSON.parse(JSON.stringify(frqFac())); let added = 0;
   const _nm = idxNames(); lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9 && L.el.every((e) => _nm.includes(e[0]))) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
   const sumO = P.lines.reduce((s, x) => s + x.O, 0);
@@ -4192,7 +4271,7 @@ async function exportStmt(S) {
         if (j === 0) { row.getCell(1).value = L.n; row.getCell(2).value = L.d; row.getCell(5).value = +L.E || 0; row.getCell(6).value = { formula: `G${r}-E${r}`, result: (+L.G || 0) - (+L.E || 0) }; row.getCell(7).value = +L.G || 0; row.getCell(8).value = +L.H || 0; row.getCell(9).value = +L.I || 0; row.getCell(10).value = +L.J || 0; row.getCell(14).value = { formula: `G${r}*J${r}-E${r}*I${r}`, result: res.N }; }
         row.getCell(3).value = e.n; row.getCell(4).value = e.p;
         if (e.n) {
-          row.getCell(11).value = { formula: `INDEX(${IR},MATCH($C${r},${IN},0),MATCH("${base}",${IH},0))`, result: e.k == null ? 0 : e.k };
+          row.getCell(11).value = { formula: `INDEX(${IR},MATCH($C${r},${IN},0),MATCH("${(L.eb && L.eb[e.n]) || base}",${IH},0))`, result: e.k == null ? 0 : e.k };
           row.getCell(12).value = { formula: `INDEX(${IR},MATCH($C${r},${IN},0),MATCH(L$5,${IH},0))`, result: e.l == null ? 0 : e.l };
           row.getCell(13).value = { formula: `(L${r}-K${r})/K${r}`, result: e.m == null ? 0 : e.m };
           row.getCell(15).value = { formula: `N$${r0}*M${r}*H$${r0}*D${r}`, result: e.v || 0 };
