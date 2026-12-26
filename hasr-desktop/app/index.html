@@ -3569,9 +3569,9 @@ function parseStmtSheets(sheets) {
 function parseStmtBook(sheets) {
   const out = [];
   for (const sh of sheets) {
-    const nm = String(sh.name || ''); if (!/جاري/.test(nm) || !/مقايس/.test(nm) || /درافت/.test(nm)) continue;
+    const nm = String(sh.name || ''); if (!/مقايس|مكمل|اصل|أصل/.test(nm) || /درافت|مسودة|بحث|القياسي|القياسية|الأرقم|الارقام|الأرقام/.test(nm)) continue;
     const P = parseStmtSheet(sh); if (!P || !P.lines.length) continue;
-    const m = /مكمل\s*(\d+)?/.exec(nm), no = (/جاري\s*(\d+)/.exec(nm) || [])[1];
+    const m = /مكمل\s*(\d+)?/.exec(nm), no = (/جاري\s*(\d+)/.exec(nm) || [])[1] || (nm.replace(/مكمل\s*\d*/, '').match(/\d+/) || [])[0];
     out.push(m ? { role: 'sup', sup: +(m[1] || 1), no: no ? +no : null, P, name: nm.trim() } : { role: 'main', no: no ? +no : P.meta.no, P, name: nm.trim() });
   }
   return out;
