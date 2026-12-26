@@ -1,4 +1,5 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>.frq-parts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}.frq-parts .f{font-weight:700;font-size:13px;opacity:.7}.frq-parts button.on{background:#1b2e4b;color:#fff;border-color:transparent}</style>
+</head><body>
 <title>المكتب الفني</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Kufi+Arabic:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -489,6 +490,7 @@ table.mini th { background: var(--surface-2); color: var(--muted); border-bottom
 table.mini td { padding: 5px 8px; }
 table.mini tr.miss td { color: var(--warn); }
 .det-side { display: flex; flex-direction: column; gap: 6px; }
+.frq-iss .rowno { background: var(--surface-2); border-radius: 4px; padding: 0 6px; font-size: 12px; margin-inline: 4px; }
 .det-side .iss { font-size: 12.5px; padding: 5px 8px; border-radius: 6px; }
 .det-side .iss.err { background: var(--warn-bg); color: var(--warn); } .det-side .iss.warn { background: var(--amber-bg); color: var(--amber); } .det-side .iss.info { background: var(--surface); color: var(--muted); }
 .det-side .acts { margin-top: 4px; align-items: center; }
@@ -3408,7 +3410,9 @@ const ymPlus = (ym, n) => { const [y, m] = String(ym).split('-').map(Number), x 
 const frqWait = (o) => +((frqOrd().wait || {})[o]) || 0;
 function frqOrd(pid = frqPid()) { const d = cat.get('FRQO-' + pid); if (d && d.dates) return d; return { code: 'FRQO-' + pid, frq: 'ord', fp: pid, dates: pid === 'sd' && FRQ_STMT_SEED_SD.length ? { [ORDERS0[0]]: '2023-03' } : {}, seed: pid === 'sd' }; }
 const frqSeedStmts = (pid) => (pid === 'sd' ? FRQ_STMT_SEED_SD.filter((x) => !cat.has(x.code)).map((x) => Object.assign({}, x, { seed: true })) : []);
-const frqStmts = (pid = frqPid()) => [...cat.values()].filter((d) => d && d.frq === 'stmt' && d.fp === pid && !d.deleted).concat(frqSeedStmts(pid)).sort((a, b) => (a.no || 0) - (b.no || 0));
+const frqStmts = (pid = frqPid()) => [...cat.values()].filter((d) => d && d.frq === 'stmt' && d.fp === pid && !d.deleted).concat(frqSeedStmts(pid)).sort((a, b) => (a.no || 0) - (b.no || 0) || (a.sup || 0) - (b.sup || 0));
+const stmtName = (S) => 'جاري ' + (S.no || '—') + (S.sup ? ' — المكمل ' + S.sup : '');
+const stmtGroup = (S) => frqStmts(S.fp || frqPid()).filter((x) => (x.no || 0) === (S.no || 0));
 const frqGetStmt = (code) => { const d = cat.get(code); if (d) return d.deleted ? null : d; const x = FRQ_STMT_SEED_SD.find((y) => y.code === code); return x ? Object.assign({}, x, { seed: true }) : null; };
 const frqCanEdit = () => isAdmin;
 /* صلاحيات مفصّلة لغير الأدمن: معاملات التغير (editF) — الأرقام القياسية وأشهر فروق الأسعار (editI) */
@@ -3430,7 +3434,11 @@ const sameEls = (a, b) => { const k = (x) => JSON.stringify((x || []).map((e) =>
    النسب المكتوبة في ملف مستخلص مستورد بتتحفظ للمقارنة بس، وبتتستخدم مؤقتاً لو البند لسه مالوش معاملات. */
 function lineFactors(L, F) { F = F || frqFac(); const ap = L.c && F.fx[L.c]; if (ap && ap.length) return { els: ap, from: 'ap' }; if (L.el && L.el.length) return { els: L.el, from: 'file' }; return { els: [], from: 'none' }; }
 const lineKey = (L) => (L.c || (L.t + '|' + L.n)) + '|' + (L.w === 's' ? 's' : 'w') + '|' + (L.o || '');
-function prevOf(S) { let p = null; frqStmts(S.fp || frqPid()).forEach((x) => { if (x.code !== S.code && (x.no || 0) < (S.no || 0) && (!p || (x.no || 0) > (p.no || 0))) p = x; }); return p; }
+function prevOf(S) {
+  let mx = -1; const all = frqStmts(S.fp || frqPid()); all.forEach((x) => { if (x.code !== S.code && (x.no || 0) < (S.no || 0) && (x.no || 0) > mx) mx = x.no || 0; });
+  if (mx < 0) return null; const g = all.filter((x) => (x.no || 0) === mx); if (g.length === 1) return g[0];
+  return Object.assign({}, g[0], { lines: g.flatMap((x) => x.lines), merged: true });
+}
 function nextOf(S) { let p = null; frqStmts(S.fp || frqPid()).forEach((x) => { if (x.code !== S.code && (x.no || 0) > (S.no || 0) && (!p || (x.no || 0) < (p.no || 0))) p = x; }); return p; }
 /* مقارنة السابقة (الكمية ونسبة الصرف) بإجماليات المستخلص اللي قبله */
 function prevCheck(S) {
@@ -3595,9 +3603,9 @@ function renderFrq() {
 function stmtsHTML() {
   const L = frqStmts();
   const cards = L.map((S) => { const C = calcStmt(S), iss = frqIssues(S, C), ne = iss.filter((x) => x.lvl === 'err').length;
-    return `<div class="frq-cardw"><button type="button" class="frq-card" data-open="${esc(S.code)}"><div class="h"><b>مستخلص جاري ${S.no || '—'}</b><span class="tag">${ymLabel(S.month)}</span>${ne ? `<span class="badge w">${ne} تنبيه</span>` : '<span class="badge ok">سليم</span>'}</div>
+    return `<div class="frq-cardw"><button type="button" class="frq-card" data-open="${esc(S.code)}"><div class="h"><b>مستخلص ${stmtName(S)}</b><span class="tag">${ymLabel(S.month)}</span>${ne ? `<span class="badge w">${ne} تنبيه</span>` : '<span class="badge ok">سليم</span>'}</div>
       <div class="kv"><span>الأعمال</span><b class="num">${fmt(C.w)}</b><span>التشوينات</span><b class="num">${fmt(C.s)}</b><span>الإجمالي</span><b class="num big">${fmt(C.tot)}</b></div>
-      <div class="ft">${S.lines.length} بند · ${S.seed ? '<span class="seedtag">من الملف — لسه ما اتحفظش</span>' : 'آخر تعديل ' + fmtD(S.updatedAt)}${(() => { const n = prevCheck(S).m.size; return n ? ` · <span class="badge w">${n} سابقة غير مطابقة</span>` : ''; })()}</div></button>${stmtPdfBar(S.code, 'مستخلص فروق أسعار ' + (S.no || '') + ' — معتمد', 'f')}</div>`; }).join('');
+      <div class="ft">${S.lines.length} بند · ${S.seed ? '<span class="seedtag">من الملف — لسه ما اتحفظش</span>' : 'آخر تعديل ' + fmtD(S.updatedAt)}${(() => { const n = prevCheck(S).m.size; return n ? ` · <span class="badge w">${n} سابقة غير مطابقة</span>` : ''; })()}</div></button>${stmtPdfBar(S.code, 'مستخلص فروق أسعار ' + stmtName(S) + ' — معتمد', 'f')}</div>`; }).join('');
   const dates = frqOrd().dates, noDate = ORDERS.filter((o) => !dates[o]);
   return `<div class="frq-head"><div><h2>مستخلصات فروق الأسعار</h2><p class="note">كل مستخلص بيتحسب على شهر الحساب بتاعه، وشهر الأساس لكل بند هو تاريخ أمر الإسناد اللي البند تبعه.</p></div>
     <div class="acts">${frqCanEdit() ? '<button type="button" class="primary" data-act="newStmt">＋ مستخلص جديد</button><button type="button" data-act="impStmt">⬆ استيراد مستخلص من إكسيل</button>' : ''}</div></div>
@@ -3641,9 +3649,10 @@ function stmtHTML() {
   });
   const nErr = iss.filter((x) => x.lvl === 'err').length, nW = iss.filter((x) => x.lvl === 'warn').length;
   const sm = stockMoves(S);
-  const seq = `<div class="frq-seq"><button type="button" class="ghost small" data-fv="stmts">☰ كل المستخلصات</button>${pc.P ? `<button type="button" class="small" data-open="${esc(pc.P.code)}">→ جاري ${pc.P.no}</button>` : ''}<b>جاري ${S.no || '—'}</b>${NX ? `<button type="button" class="small" data-open="${esc(NX.code)}">جاري ${NX.no} ←</button>` : ''}</div>`;
+  const seq = `<div class="frq-seq"><button type="button" class="ghost small" data-fv="stmts">☰ كل المستخلصات</button>${pc.P ? `<button type="button" class="small" data-open="${esc(pc.P.code)}">→ جاري ${pc.P.no}</button>` : ''}<b>${stmtName(S)}</b>${NX ? `<button type="button" class="small" data-open="${esc(NX.code)}">جاري ${NX.no} ←</button>` : ''}</div>`;
   const prevBox = pc.P ? `<div class="frq-prev ${nPrev || pc.missing.length ? 'bad' : 'ok'}"><span>الكمية السابقة ونسبة الصرف السابقة متاخدة من إجماليات <b>جاري ${pc.P.no}</b> (${ymLabel(pc.P.month)}).</span> ${nPrev || pc.missing.length ? `<b>${nPrev} بند السابقة فيهم غير مطابقة${pc.missing.length ? ` و${pc.missing.length} بند ناقص` : ''}</b> — متعلّمين بالأحمر.${frqCanEdit() && nPrev ? ' <button type="button" class="small" data-act="syncPrev">مطابقة السابقة بجاري ' + pc.P.no + '</button>' : ''}` : '<b>كل السابقة مطابقة ✓</b>'}</div>` : '<div class="frq-prev ok"><span>ده أول مستخلص — مفيش سابقة.</span></div>';
-  return seq + `<div class="frq-head"><div><h2>مستخلص فروق أسعار — جاري <input class="q inl" data-h="no" value="${S.no || ''}" ${ro} style="width:64px"></h2>
+  const grp = stmtGroup(S), partsBar = `<div class="frq-parts" role="tablist"><span class="f">أجزاء جاري ${S.no || '—'}:</span>${grp.map((x) => `<button type="button" class="small ${x.code === S.code ? 'on' : ''}" ${x.code === S.code ? 'aria-current="true"' : `data-open="${esc(x.code)}"`}>${x.sup ? 'المكمل ' + x.sup : 'الأساسي'}</button>`).join('')}${frqCanEdit() ? '<button type="button" class="small ghost" data-act="newSup">＋ مكمل (رفع إكسيل)</button>' : ''}</div>`;
+  return seq + partsBar + `<div class="frq-head"><div><h2>مستخلص فروق أسعار — جاري <input class="q inl" data-h="no" value="${S.no || ''}" ${ro || S.sup ? 'readonly' : ''} style="width:64px">${S.sup ? ' — المكمل ' + S.sup : ''}</h2>
       <div class="frq-meta">${S.by || S.updatedAt ? stampHTML(null, S.by, S.updatedAt) : ''}<label>شهر الحساب ${monthPick('stmt', S.month, !!ro)}</label>${used.map((o) => `<span class="chip ${dates[o] ? '' : 'bad'}">${esc(o)}: أساس ${ymLabel(dates[o])}</span>`).join('')}</div></div>
     <div class="acts">${frqCanEdit() ? `<button type="button" class="primary" data-act="saveStmt" ${frqDirty || S.seed ? '' : 'disabled'}>${frqDirty ? 'حفظ التعديلات' : S.seed ? 'حفظ في السحابة' : 'محفوظ ✓'}</button>` : ''}<button type="button" data-act="exportStmt">⬇ تصدير إكسيل</button>${frqCanEdit() ? '<button type="button" data-act="impInto">⬆ استيراد من إكسيل</button><button type="button" class="ghost danger small" data-act="delStmt">حذف</button>' : ''}</div></div>
     <div class="frq-kpis"><div><span>فروق الأعمال</span><b class="num">${fmt(C.w)}</b></div><div><span>فروق التشوينات</span><b class="num ${C.s < 0 ? 'neg' : ''}">${fmt(C.s)}</b></div><div class="tot"><span>إجمالي فروق الأسعار</span><b class="num">${fmt(C.tot)}</b></div>
@@ -3673,9 +3682,29 @@ function lineDetHTML(L, r, li, i) {
       ${frqCanEdit() ? `<div class="combo"><input type="text" class="relink" data-rl="${i}" autocomplete="off" placeholder="${L.c ? 'تغيير البند المربوط…' : 'اربط ببند من المقايسة…'}" role="combobox" aria-expanded="false"><ul class="pop" data-rlp="${i}" role="listbox" hidden></ul></div>` : ''}
       <div class="acts">${frqCanEdit() && prevCheck(frqDraft).m.has(i) && prevCheck(frqDraft).m.get(i).has ? `<button type="button" class="small" data-lsp="${i}">خلّي السابقة = جاري ${prevOf(frqDraft).no}</button>` : ''}${L.c ? `<button type="button" class="small" data-facop="${esc(L.c)}">🧩 تعديل معاملات البند</button>` : ''}${L.c && L.lm && frqCanEdit() ? `<button type="button" class="small" data-okl="${i}">الربط صحيح ✓</button>` : ''}${frqCanEdit() ? `<label class="sm">أمر الإسناد <select data-lo="${i}">${ORDERS.map((o) => `<option ${o === L.o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label><label class="sm">النوع <select data-lw="${i}"><option value="w" ${L.w !== 's' ? 'selected' : ''}>أعمال</option><option value="s" ${L.w === 's' ? 'selected' : ''}>تشوينات</option></select></label><button type="button" class="ghost danger small" data-rm="${i}">حذف البند من المستخلص</button>` : ''}</div></div></div>`;
 }
+/* مكان كل بند في ملف الإكسيل المُصدَّر (نفس ترتيب exportStmt): الشيت ورقم الصف */
+function exportPos(S) {
+  const C = calcStmt(S), out = {};
+  const used = [...new Set(S.lines.map((L) => L.o))].sort((x, y) => (ORDERS.indexOf(x) + 1 || 99) - (ORDERS.indexOf(y) + 1 || 99));
+  used.forEach((o, gi) => {
+    const sh = gi === 0 ? 'جاري ' + (S.no || '') : ('ملحق ' + (ORDERS.indexOf(o) > 0 ? 'أمر ' + ORDERS.indexOf(o) : gi) + ' - جاري ' + (S.no || '')).slice(0, 31);
+    let r = 6;
+    for (const pk of ['w', 's']) {
+      const idxs = S.lines.map((L, i) => i).filter((i) => S.lines[i].o === o && (S.lines[i].w === 's') === (pk === 's')); if (!idxs.length) continue;
+      r++; let lastSec = null;
+      for (const i of idxs) {
+        const L = S.lines[i]; if ((L.t || '') !== lastSec) { lastSec = L.t || ''; r++; }
+        out[i] = { sh, row: r }; r += Math.max(1, C.res[i].rows.length);
+      }
+      r += 2;
+    }
+  });
+  return out;
+}
 function issPanelHTML(iss, sm, S) {
+  const pos = exportPos(S), multi = new Set(Object.values(pos).map((v) => v.sh)).size > 1;
   const g = (lv) => iss.filter((x) => x.lvl === lv);
-  const line = (x) => `<li class="${x.lvl}">${x.i != null ? `<button type="button" class="linkish" data-goto="${x.i}">بند ${esc(S.lines[x.i].n)} (${S.lines[x.i].w === 's' ? 'تشوين' : 'أعمال'})</button> — ` : ''}${esc(x.msg)}</li>`;
+  const line = (x) => `<li class="${x.lvl}">${x.i != null ? `<button type="button" class="linkish" data-goto="${x.i}">بند ${esc(S.lines[x.i].n)} (${S.lines[x.i].w === 's' ? 'تشوين' : 'أعمال'})</button> <b class="rowno">${pos[x.i] ? (multi ? pos[x.i].sh + ' — ' : '') + 'صف ' + pos[x.i].row : ''}</b> — ` : ''}${esc(x.msg)}</li>`;
   return `<div class="frq-iss"><div class="cols">
     <div><h4>أخطاء (${g('err').length})</h4><ul>${g('err').map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div>
     <div><h4>تنبيهات (${g('warn').length})</h4><ul>${g('warn').slice(0, 200).map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div>
@@ -3768,7 +3797,7 @@ function idxHTML() {
   const D = idxDraft, ro = !frqCanIdx();
   const months = [...new Set([...Object.values(D.v).flatMap((r) => Object.keys(r)), ...D.extra])].sort().reverse();
   return `<div class="frq-head"><div><h2>الأرقام القياسية</h2><p class="note">جدول واحد مشترك لكل المشاريع: قيمة كل عنصر في كل شهر. ${D.seed ? 'البيانات الحالية متجهزة من شيتات «الأرقام القياسية» في جاري 1 لـ 4 — دوس «حفظ الجدول» عشان تتثبت.' : ''}</p></div>
-    <div class="acts">${ro ? '' : `<button type="button" class="primary" data-act="saveIdx" ${D.dirty || D.seed ? '' : 'disabled'}>${D.dirty || D.seed ? 'حفظ الجدول' : 'محفوظ ✓'}</button><button type="button" data-act="impIdx">⬆ استيراد من إكسيل</button>`}</div></div>
+    <div class="acts">${ro ? '' : `<button type="button" class="primary" data-act="saveIdx" ${D.dirty || D.seed ? '' : 'disabled'}>${D.dirty || D.seed ? 'حفظ الجدول' : 'محفوظ ✓'}</button><button type="button" data-act="impIdx">⬆ استيراد من إكسيل</button><button type="button" data-act="impBul">📄 رفع نشرة PDF</button>`}</div></div>
     ${ro ? '' : `<div class="idx-add"><div class="box"><b>إضافة شهر جديد</b>${monthPick('idxnew', '')}<button type="button" class="primary small" data-act="addMonth">＋ إضافة الشهر</button></div><div class="box"><b>إضافة عنصر (بند تغير) جديد</b><input type="text" id="idxNewE" placeholder="مثال: الألومنيوم ومنتجاته"><input type="text" id="idxNewP" class="q" inputmode="numeric" placeholder="رقم الصفحة" style="max-width:110px"><button type="button" class="primary small" data-act="addEl">＋ إضافة العنصر</button></div></div>
     <p class="note">أحدث شهر بيظهر الأول جنب أسماء العناصر. اكتب القيم في الخانات ودوس «حفظ الجدول».</p>`}
     <div class="tbl idx-tbl"><table><thead><tr><th class="stick">بنود التغير</th>${months.map((m) => `<th class="num ${idxDraft.hl === m ? 'hl' : ''}">${ymLabel(m)}${ro ? '' : ` <button type="button" class="xm" data-delm="${m}" aria-label="حذف الشهر">✕</button>`}</th>`).join('')}</tr></thead><tbody>
@@ -3788,13 +3817,13 @@ function ordHTML() {
 /* ---------- الأحداث ---------- */
 async function newStmt() {
   const L = frqStmts(), prev = L[L.length - 1], no = (prev ? prev.no || L.length : 0) + 1;
-  const lines = prev ? prev.lines.map((x) => Object.assign(JSON.parse(JSON.stringify(x)), { E: x.G, I: x.J })) : [];
+  const lines = prev ? L.filter((g) => (g.no || 0) === (prev.no || 0)).flatMap((g) => g.lines).map((x) => Object.assign(JSON.parse(JSON.stringify(x)), { E: x.G, I: x.J })) : [];
   lines.forEach((L) => { delete L.lm; delete L.el; });
   const S = { code: 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: '', lines };
   try { await frqSave(S); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; }
   toast(prev ? `اتعمل جاري ${no} من جاري ${prev.no}: الكميات والنسب السابقة اتنقلت` : 'اتعمل مستخلص جديد'); frqGo('stmt', S.code);
 }
-async function importStmtFile(into) {
+async function importStmtFile(into, opt) {
   const f = await pickFile('.xlsx,.xlsm'); if (!f) return;
   let P; try { P = parseStmtSheets(await xlsxSheets(await f.arrayBuffer())); } catch (e) { toast('تعذر قراية الملف'); return; }
   if (!P || !P.lines.length) { toast('مالقيتش شيت مستخلص فروق أسعار (عمود «رقم البند» في الصف 4)'); return; }
@@ -3806,8 +3835,12 @@ async function importStmtFile(into) {
   const sumO = P.lines.reduce((s, x) => s + x.O, 0);
   let S;
   if (into && frqDraft) { S = frqDraft; S.lines = lines; if (!S.month && P.meta.month) S.month = P.meta.month; }
+  else if (opt && opt.sup && frqDraft) {
+    const par = frqDraft, no = par.no || P.meta.no || 1, sup = Math.max(0, ...stmtGroup(par).map((x) => x.sup || 0)) + 1;
+    S = { code: 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, sup, month: P.meta.month || par.month || '', lines, src: f.name };
+  }
   else {
-    const no = P.meta.no || (frqStmts().reduce((m, s) => Math.max(m, s.no || 0), 0) + 1), ex = frqStmts().find((x) => (x.no || 0) === no);
+    const no = P.meta.no || (frqStmts().reduce((m, s) => Math.max(m, s.no || 0), 0) + 1), ex = frqStmts().find((x) => (x.no || 0) === no && !x.sup);
     if (ex && !(await askConfirm(`جاري ${no} موجود بالفعل — تستبدله ببيانات الملف ده؟`, 'استبدال'))) return;
     S = { code: ex ? ex.code : 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: P.meta.month || '', lines, src: f.name };
   }
@@ -3819,6 +3852,204 @@ async function importStmtFile(into) {
   const C = calcStmt(frqDraft);
   await askConfirm(`اتقرا ${lines.length} بند (${linked} مربوط بالمقايسة${lines.length - linked ? '، ' + (lines.length - linked) + ' مش مربوط' : ''}).${added ? `\nاتضافت معاملات ${added} بند ماكانش ليهم معاملات.` : ''}${setBase ? `\nتاريخ «${ORDERS[0]}» اتسجل ${ymLabel(P.meta.base)} من الملف.` : ''}\n\nإجمالي الملف: ${fmtP(sumO)}\nإجمالي البرنامج: ${fmtP(C.tot)}${Math.abs(sumO - C.tot) > 0.5 ? '\nفيه فرق — راجع «المراجعة» (غالباً معاملات معتمدة مختلفة عن الملف أو أرقام قياسية ناقصة).' : '\nمطابق ✓'}`, 'تمام');
 }
+/* ===== رفع نشرة الأرقام القياسية لأسعار المنتجين (PDF) — قراءة من طبقة النص + شاشة مراجعة بصورة الصفحة ===== */
+const BUL_MAP = [
+  /* [اسم العنصر في البرنامج, نمط إنجليزي (بعد التطبيع), مش أكيد؟] */
+  ['الرقم العام للمستهلكين', /^allitems/],
+  ['السولار', /^productionofmotorfuelgasoline/],
+  ['السن والرمل والزلط', /^quarryingofstonesandandclay/],
+  ['رمل', /^quarryingofstonesandandclay/],
+  ['سن', /^quarryingofstonesandandclay/],
+  ['الأخشاب والمنتجات الخشبية المستخدمة في التشيد والبناء', /^manufactureofbuilderscarpentryandjoinery/],
+  ['اسفلت الرصف (القار )', /^manufactureofproductsroadcoverings/],
+  ['المنتجات البلاستيكية', /^manufactureofplasticsproducts/],
+  ['منتجات البلاستيك  (المواسير اللدائنية بأنواعها)', /^manufactureoffinishedplasticproducts/],
+  ['مواسير البولى بروبين / مواسير', /^polypropylenepipes/],
+  ['مواسير البولي ايثيلين عالى الكثافة (HDPE)', /^highdensitypolyethylenehdpepipes/],
+  ['مواد الدهان والورنيشات وطلاء الميتا', /^manufactureofpaintsvarnishesandsimilarcoatings/],
+  ['دهانات وورنيشات ومعاجين الحوائط', /^manufactureofpaintsandvarnishesenamels/],
+  ['الزجاج ومنتجاته', /^manufactureofglassandglassproducts/],
+  ['الزجاج المسطح', /^manufactureofflatglass/],
+  ['طوب طفلي', /^manufactureofstructuralnonrefractoryclaybuilding/],
+  ['سيراميك', /^manufactureofnonrefractoryceramichearthorwalltiles/],
+  ['أدوات صحية', /^sanitaryware$/],
+  ['الأسمنت البورتلاندى بأنواعه', /^portlandcementaluminouscement/],
+  ['الجبس', /^quicklimeslakedlimeandhydrauliclime/],
+  ['منتجات من الخرسانة والأسمنت', /^manufactureofarticlesofconcretecementandplaster/],
+  ['البلاط الاسمنتي', /^tilesofcement/],
+  ['خرسانة جاهزة ومواسير خرسانية', /^readymadeconcreteandconcretepipes/],
+  ['الطوب الاسمنتي', /^bricksofcement/],
+  ['الرخام والجرانيت', /^cuttingshapingandfinishingofstone/],
+  ['حديد تسليح', /^manufactureofbarsandrodshotrolled/],
+  ['المواسير الصلب المسحوبة', /^manufactureoflinepipeofakindusedforoilorgaspipelinesseamless/],
+  ['منتجات معدنية انشائية', /^manufactureofstructuralmetalproducts/],
+  ['اقراص والواح من النحاس', /^productionofcopperalloysandrelatedproducts/],
+  ['منتجات الرصاص والزنك والقصدير', /^manufactureofleadzincandtinproducts/],
+  ['اسلاك من الالمونيوم و النحاس', /^manufactureofwireofaluminiumandcopper/],
+  ['شاشات العرض التليفزيونية', /^tvscreens/],
+  ['أجهزة توليد التيار المستمر والمتردد', /^continuousoralternatinggeneratingdevices/],
+  ['أجهزة توزيع الكهرباء والتحكم بها', /^electricitydistributionorcontrolapparatus/],
+  ['البطاريات الجافة', /^electricaccumulators/],
+  ['الاسلاك الالكترونية والكهربية والكابلات', /^manufactureofotherelectronicandelectricwiresandcables/],
+  ['الموصلات الكهربائية', /^electricalconnectors/],
+  ['الكشافات الكهربائية', /^projectorselectrical/],
+  ['الاجهزة الكهربائية', /^manufactureofdomesticappliances/],
+  ['سخانات كهربائية', /^electricstoragewaterheaters/],
+  ['المضخات والضواغط والحنفيات والصمامات', /^manufactureofotherpumpscompressorstapsandvalves/],
+  ['المراوح الكهربية', /^fansofthedomestictype/],
+  ['المحركات والتوربينات', /^manufactureofenginesandturbines/],
+  ['حنفيات ومحابس للأدوات الصحية', /^tapsandvalvessanitaryware/],
+  ['معدات الرفع والمناولة (المصاعد)', /^manufactureofliftingandhandlingequipment/],
+  ['أجهزة ومعدات التكييف', /^airconditioningmachines/],
+  ['أجهزة أطفاء الحريق', /^fireextinguishers/],
+  ['أجهزة التنبيه الكهربائية المستخدمة في الأغراض المختلفة', /^electricalarmsusedfordifferentpurposes/],
+];
+const BUL_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const bulNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const bulNums = (s) => (String(s).match(/-?\d+\.\d/g) || []).map(Number);
+const bulYm = (y, m) => y + '-' + String(m).padStart(2, '0');
+const bulPrev = (ym, d) => { let [y, m] = ym.split('-').map(Number); m += d; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return bulYm(y, m); };
+/* ترتيب الأعمدة في النص بيتغير من صف للتاني — بنختار الترتيب اللي الحسابات بتطلع فيه سليمة */
+function bulSolve(n) {
+  if (n.length !== 5) return null;
+  const ok = ([nov, oct, py, po, pyr]) => oct > 0 && py > 0 && Math.abs((nov / oct - 1) * 100 - po) <= 0.2 && Math.abs((nov / py - 1) * 100 - pyr) <= 0.2;
+  const T = (a) => ({ nov: a[0], oct: a[1], py: a[2], po: a[3], pyr: a[4] });
+  const A = [n[1], n[0], n[2], n[3], n[4]], B = [n[3], n[4], n[2], n[1], n[0]];
+  if (ok(A)) return { ...T(A), how: 'عادي' };
+  if (ok(B)) return { ...T(B), how: 'عادي' };
+  const res = [], perm = (a, r) => { if (!a.length) { if (ok(r)) res.push(r); return; } a.forEach((x, i) => perm([...a.slice(0, i), ...a.slice(i + 1)], [...r, x])); };
+  perm(n, []);
+  const novs = [...new Set(res.map((r) => r[0]))];
+  if (res.length && novs.length === 1) return { ...T(res[0]), how: 'ترتيب اتصلّح' };
+  return null;
+}
+/* لصق عناصر الصف (الخط الغامق بيتقسم حرف حرف) — فراغ جديد لما المسافة بين العنصرين كبيرة */
+const bulJoin = (its) => { const a = [...its].sort((p, q) => p.x - q.x || (p.s === '.' ? -1 : 0)); let o = '', end = null; for (const i of a) { if (end != null && i.x - end > 6) o += ' '; o += i.s.trim() ? i.s.replace(/\s+/g, '') : ''; end = Math.max(end == null ? -1e9 : end, i.x + (i.w || 4)); } return o; };
+async function bulReadPdf(pdf, onProg) {
+  const lines = []; let month = null;
+  for (let p = 1; p <= pdf.numPages; p++) {
+    if (onProg) onProg(p, pdf.numPages);
+    const pg = await pdf.getPage(p), tc = await pg.getTextContent();
+    const its = tc.items.filter((x) => x.str && x.str.trim()).map((x) => ({ s: x.str, x: x.transform[4], y: x.transform[5], w: x.width }));
+    const rows = []; its.sort((a, b) => b.y - a.y || a.x - b.x || (a.s === '.' ? -1 : 0));
+    for (const it of its) { const r = rows.find((q) => Math.abs(q.y - it.y) <= 3); if (r) r.it.push(it); else rows.push({ y: it.y, it: [it] }); }
+    const all = rows.map((r) => r.it.sort((a, b) => a.x - b.x || (a.s === '.' ? -1 : 0)).map((i) => i.s).join(' ')).join(' ');
+    if (!month && p >= 17) { const m = all.match(/For\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.?\s*(20\d\d)\b/); if (m) month = bulYm(+m[2], BUL_MON[m[1].toLowerCase().slice(0, 3)]); }
+    const pm = all.match(/-\s*([٠-٩]{1,3})\s*-/), printed = pm ? +pm[1].replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) : null;
+    const L = rows.map((r) => { const latin = r.it.filter((i) => /[A-Za-z]/.test(i.s) || /^[\s\d.\-]+$/.test(i.s)); const txt = r.it.map((i) => i.s).join(' ');
+      const nameParts = r.it.filter((i) => /[A-Za-z]/.test(i.s)).map((i) => i.s), nums = bulNums(bulJoin(r.it.filter((i) => !/[A-Za-z]/.test(i.s))));
+      return { p, printed, y: r.y, name: nameParts.join(' ').replace(/(?<=\b[A-Za-z]) (?=[A-Za-z]\b)/g, ''), txt, nums, x0: Math.min(...r.it.map((i) => i.x)), x1: Math.max(...r.it.map((i) => i.x + i.w)) }; });
+    L.forEach((l, i) => { l.pi = i; lines.push(l); });
+  }
+  return { lines, month };
+}
+function bulExtract(lines, els) {
+  const out = [], byPage = {};
+  lines.forEach((l) => (byPage[l.p] = byPage[l.p] || []).push(l));
+  /* اسم الصف الكامل: سطر الأرقام + أسطر الاسم اللي فوقه (الاسم بيتقسم على سطرين) */
+  const downOf = (l) => {
+    const P = byPage[l.p], k = P.indexOf(l), dn = []; let c2 = l, steps = 0;
+    for (let j = k + 1; j < P.length && steps < 3; j++) {
+      const q = P[j]; if (!q.nums.length && !q.name) continue; if (q.nums.length) break;
+      const gap = c2.y - q.y; if (gap > (c2 === l ? 9 : 14)) break;
+      dn.push(q); c2 = q; steps++;
+    }
+    return dn;
+  };
+  const owner = new Map(); lines.forEach((l) => { if (l.nums.length) downOf(l).forEach((q) => owner.set(q, l)); });
+  const nameOf = (l) => {
+    const P = byPage[l.p], k = P.indexOf(l), segs = [];
+    if (l.name) segs.push(l.name);
+    let cur = l, steps = 0;
+    for (let j = k - 1; j >= 0 && steps < 4; j--) {
+      const q = P[j]; if (!q.nums.length && !q.name) continue; if (q.nums.length) break;
+      if (owner.has(q) && owner.get(q) !== l) break;
+      const gap = q.y - cur.y; if (gap > (cur === l && !l.name ? 8 : 20)) break;
+      segs.unshift(q.name); cur = q; steps++;
+    }
+    segs.down = downOf(l).map((q) => q.name); return segs;
+  };
+  const numsOf = (l) => {
+    if (l.nums.length >= 5) return l.nums;
+    const P = byPage[l.p], k = P.indexOf(l);
+    for (const q of [P[k + 1], P[k - 1], P[k + 2]]) { if (q && q.nums.length && Math.abs(q.y - l.y) <= 12 && q.nums.length + l.nums.length === 5) return [...l.nums, ...q.nums]; }
+    return l.nums;
+  };
+  for (const [name, re, unsure] of BUL_MAP) {
+    if (!els.some((e) => e[0] === name)) continue;
+    let hit = null;
+    for (const l of lines) {
+      if (l.p > 50 || l.p < 18 || !l.nums.length) continue;
+      const segs = nameOf(l), cands = [bulNorm(segs.join(' ')), bulNorm(segs[segs.length - 1]), bulNorm(segs.concat(segs.down).join(' '))];
+      if (cands.some((c) => c && re.test(c))) { l.full = segs.concat(segs.down).join(' '); hit = l; break; }
+    }
+    if (!hit) { out.push({ name, unsure, miss: true }); continue; }
+    const raw = numsOf(hit), s = bulSolve(raw);
+    out.push({ name, unsure, p: hit.p, printed: hit.printed, y: hit.y, rowName: hit.full || '(اسم الصف على سطرين)', raw, s });
+  }
+  return out;
+}
+function bulCss() {
+  if (document.getElementById('bulCss')) return;
+  const st = document.createElement('style'); st.id = 'bulCss';
+  st.textContent = `.bul-ov{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:stretch;justify-content:center}.bul{background:var(--bg,#fff);width:min(1500px,98vw);margin:1.2vh auto;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;direction:rtl}.bul-h{padding:10px 14px;border-bottom:1px solid var(--line,#d8dee8);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bul-h h3{margin:0;font-size:16px}.bul-b{flex:1;display:grid;grid-template-columns:minmax(560px,1.25fr) minmax(340px,1fr);min-height:0}.bul-l{overflow:auto;border-left:1px solid var(--line,#d8dee8)}.bul-r{overflow:auto;background:#eef1f5;padding:8px;text-align:center}.bul-l table{width:100%;border-collapse:collapse;font-size:12.5px}.bul-l th,.bul-l td{border-bottom:1px solid var(--line,#e3e8ef);padding:5px 6px;text-align:right;vertical-align:middle}.bul-l th{position:sticky;top:0;background:var(--surface-2,#f3f5f8);z-index:1}.bul-l tr.sel{background:#fff8d6}.bul-l tr.bad td:nth-child(6){color:#b42318;font-weight:700}.bul-l tr.ok td:nth-child(6){color:#157347}.bul-l tr.uns td:nth-child(6){color:#b26a00;font-weight:700}.bul-l input{width:78px;text-align:center}.bul-r canvas{max-width:100%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.25)}.bul-wrap{position:relative;display:inline-block}.bul-hl{position:absolute;left:0;right:0;background:rgba(255,200,0,.35);outline:2px solid #e0a800;pointer-events:none}.bul-f{padding:10px 14px;border-top:1px solid var(--line,#d8dee8);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bul .num{direction:ltr;text-align:center}`;
+  document.head.appendChild(st);
+}
+async function bulletinUpload() {
+  if (!idxDraft) return;
+  const f = await pickFile('.pdf'); if (!f) return;
+  bulCss(); const ov = document.createElement('div'); ov.className = 'bul-ov';
+  ov.innerHTML = '<div class="bul"><div class="bul-h"><h3>قراءة نشرة الأرقام القياسية…</h3><span id="bulP">0%</span><button type="button" id="bulX" style="margin-inline-start:auto">إغلاق</button></div><div class="bul-b" style="display:block;padding:30px;text-align:center">استنى شوية، بتتقرا الصفحات…</div></div>';
+  document.body.appendChild(ov); ov.querySelector('#bulX').onclick = () => ov.remove();
+  let pdf, R;
+  try {
+    if (!window.pdfjsLib) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([document.getElementById('pdfjs-lib').textContent], { type: 'text/javascript' })); s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([document.getElementById('pdfjs-worker').textContent], { type: 'text/javascript' }));
+    pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+    R = await bulReadPdf(pdf, (p, n) => { const e = ov.querySelector('#bulP'); if (e) e.textContent = Math.round(p / n * 100) + '%'; });
+  } catch (e) { ov.remove(); toast('تعذر قراية الملف: ' + (e && e.message || e)); return; }
+  if (!R.month) { ov.remove(); toast('مالقيتش شهر النشرة (For Nov. 2021) في الصفحات — تأكد إنها نشرة أسعار المنتجين'); return; }
+  const D = idxDraft, rows = bulExtract(R.lines, D.els), M = R.month, M1 = bulPrev(M, -1), M12 = bulPrev(M, -12);
+  rows.forEach((r) => { r.val = r.s ? r.s.nov : null; r.o1 = r.s ? r.s.oct : null; r.o12 = r.s ? r.s.py : null; r.edit = false; });
+  const st = (r) => (r.miss ? ['miss', 'مش لاقيه في النشرة'] : !r.s ? ['bad', 'راجع — الأرقام مش متسقة'] : r.edit ? ['uns', 'اتعدل يدوي'] : r.unsure ? ['uns', 'اتطابق بالاسم — اتأكد من الصفحة'] : r.s.how !== 'عادي' ? ['uns', r.s.how + ' — راجع'] : ['ok', 'سليم ✓']);
+  const old = (r) => (D.v[r.name] || {})[M];
+  let cur = -1;
+  const draw = () => {
+    const nOk = rows.filter((r) => st(r)[0] === 'ok').length;
+    ov.querySelector('.bul').innerHTML = `<div class="bul-h"><h3>مراجعة نشرة الأرقام القياسية — شهر ${ymLabel(M)}</h3><span class="note">${esc(f.name)} · ${pdf.numPages} صفحة · سليم ${nOk} من ${rows.length}</span><button type="button" id="bulX" style="margin-inline-start:auto">إغلاق</button></div>
+    <div class="bul-b"><div class="bul-l"><table><thead><tr><th>العنصر في البرنامج</th><th>الصف في النشرة</th><th>الصفحة</th><th>${ymLabel(M)}</th><th>الموجود</th><th>الحالة</th></tr></thead><tbody>${rows.map((r, i) => { const s = st(r), o = old(r); return `<tr data-bi="${i}" class="${s[0]} ${i === cur ? 'sel' : ''}"><td>${esc(r.name)}</td><td dir="ltr" style="text-align:left">${esc(r.rowName || '—')}</td><td class="num">${r.p ? `PDF ${r.p}${r.printed ? ` (مطبوعة ${r.printed})` : ''}` : '—'}</td><td><input type="text" inputmode="decimal" data-bv="${i}" value="${r.val == null ? '' : r.val}"></td><td class="num">${o == null ? '—' : o}${o != null && r.val != null && Math.abs(o - r.val) > 0.0001 ? ' ⚠' : ''}</td><td>${s[1]}</td></tr>`; }).join('')}</tbody></table></div>
+    <div class="bul-r" id="bulR">${cur < 0 ? '<p class="note" style="margin-top:40px">دوس على أي صف عشان تشوف صفحته من النشرة والصف متعلّم بالأصفر.</p>' : ''}</div></div>
+    <div class="bul-f"><span class="note">بيتضاف شهر ${ymLabel(M)} بس، وللعناصر المستخدمة في المقايسة بس</span><button type="button" class="primary" id="bulOk" style="margin-inline-start:auto">اعتماد وإضافة للجدول</button><span class="note">الإضافة على المسودة بس — بعدها دوس «حفظ الجدول»</span></div>`;
+    ov.querySelector('#bulX').onclick = () => ov.remove();
+    ov.querySelectorAll('input[data-bv]').forEach((inp) => { inp.onclick = (e) => e.stopPropagation(); inp.onchange = () => { const r = rows[+inp.dataset.bv], v = pn(inp.value); r.val = v == null ? null : v; r.edit = true; draw(); }; });
+    ov.querySelectorAll('tr[data-bi]').forEach((tr) => { tr.onclick = () => { cur = +tr.dataset.bi; ov.querySelectorAll('tr[data-bi]').forEach((x) => x.classList.toggle('sel', x === tr)); show(rows[cur]); }; });
+    ov.querySelector('#bulOk').onclick = apply;
+    if (cur >= 0) show(rows[cur]);
+  };
+  const show = async (r) => {
+    const box = ov.querySelector('#bulR'); if (!box) return;
+    if (!r.p) { box.innerHTML = '<p class="note" style="margin-top:40px">العنصر ده مالقيتوش في النشرة — اكتب القيمة يدوي لو عندك.</p>'; return; }
+    box.innerHTML = '<p class="note">بتتحمل صفحة ' + r.p + '…</p>';
+    const pg = await pdf.getPage(r.p), vp0 = pg.getViewport({ scale: 1 }), sc = Math.min(2.4, Math.max(1, (box.clientWidth - 20) / vp0.width * 1.6)), vp = pg.getViewport({ scale: sc });
+    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const dispW = Math.min(box.clientWidth - 20, vp.width); cv.style.width = dispW + 'px';
+    const wrap = document.createElement('div'); wrap.className = 'bul-wrap'; wrap.appendChild(cv);
+    const k = dispW / vp0.width, hl = document.createElement('div'); hl.className = 'bul-hl'; hl.style.top = ((vp0.height - r.y) * k - 14) + 'px'; hl.style.height = '26px'; wrap.appendChild(hl);
+    box.innerHTML = `<div class="note" style="margin-bottom:6px">صفحة PDF ${r.p}${r.printed ? ' — مطبوعة ' + r.printed : ''} · الأرقام اللي اتقرت: <b dir="ltr">${r.raw.join(' | ')}</b></div>`; box.appendChild(wrap);
+    hl.scrollIntoView({ block: 'center' });
+  };
+  const apply = () => {
+    const withVal = rows.filter((r) => r.val != null); if (!withVal.length) { toast('مفيش قيم تتضاف'); return; }
+    const bad = rows.filter((r) => st(r)[0] === 'bad' || st(r)[0] === 'miss').length;
+    askConfirm(`هيتضاف ${withVal.length} عنصر لشهر ${ymLabel(M)}${bad ? ` (و${bad} عنصر محتاج مراجعة وفاضي)` : ''}. نكمل؟`, 'إضافة للجدول').then((y) => {
+      if (!y) return; const ex = false; let n = 0;
+      withVal.forEach((r) => { const v = D.v[r.name] || (D.v[r.name] = {}); v[M] = r.val; n++; if (ex && r.s && !r.edit) { if (r.o1 != null && v[M1] == null) { v[M1] = r.o1; n++; } if (r.o12 != null && v[M12] == null) { v[M12] = r.o12; n++; } } });
+      D.dirty = true; D.hl = M; ov.remove(); renderFrq(); toast(`اتضاف ${n} قيمة — راجع الجدول ودوس «حفظ الجدول»`);
+    });
+  };
+  draw();
+}
+
 async function importIdxFile() {
   const f = await pickFile('.xlsx,.xlsm'); if (!f) return;
   let P; try { P = parseIdxSheets(await xlsxSheets(await f.arrayBuffer())); } catch (e) { toast('تعذر قراية الملف'); return; }
@@ -3848,17 +4079,19 @@ function frqClick(ev) {
   const act = a.dataset.act;
   if (act === 'newStmt') newStmt();
   else if (act === 'impStmt') importStmtFile(false);
+  else if (act === 'newSup') { if (frqDirty) { toast('احفظ التعديلات الأول وبعدين ضيف المكمل'); return; } importStmtFile(false, { sup: true }); }
   else if (act === 'impInto') askConfirm('الاستيراد هيستبدل كل بنود المستخلص ده ببنود الملف. نكمل؟', 'استيراد').then((y) => { if (y) importStmtFile(true); });
   else if (act === 'togIss') { frqShowIss = !frqShowIss; renderFrq(); }
   else if (act === 'syncPrev') { const pc = prevCheck(frqDraft); askConfirm(`تغيير الكمية السابقة ونسبة الصرف السابقة في ${pc.m.size} بند عشان تبقى زي إجماليات جاري ${pc.P.no}؟`, 'مطابقة').then((y) => { if (!y) return; pc.m.forEach((x, i) => { frqDraft.lines[i].E = x.eE; frqDraft.lines[i].I = x.eI; }); frqDirty = true; renderFrq(); }); }
   else if (act === 'saveStmt') { frqSave(frqDraft).then((b) => { frqDraft = JSON.parse(JSON.stringify(b)); frqDirty = false; renderFrq(); toast('اتحفظ المستخلص ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس')); }
-  else if (act === 'delStmt') askConfirm(`حذف مستخلص جاري ${frqDraft.no} نهائياً؟`, 'حذف').then(async (y) => { if (!y) return; try { await frqDel(frqDraft.code); } catch (e) { toast('تعذر الحذف'); return; } frqDirty = false; frqGo('stmts'); toast('اتحذف'); });
+  else if (act === 'delStmt') askConfirm(`حذف مستخلص ${stmtName(frqDraft)} نهائياً؟`, 'حذف').then(async (y) => { if (!y) return; try { await frqDel(frqDraft.code); } catch (e) { toast('تعذر الحذف'); return; } frqDirty = false; frqGo('stmts'); toast('اتحذف'); });
   else if (act === 'exportStmt') exportStmt(frqDraft);
   else if (act === 'saveFacSeed' && !frqCanFac()) toast('مفيش صلاحية تعديل المعاملات');
   else if ((act === 'saveIdx' || act === 'addMonth' || act === 'addEl' || act === 'impIdx' || act === 'saveOrd') && !frqCanIdx()) toast('مفيش صلاحية تعديل الأرقام القياسية والأشهر');
   else if (act === 'saveFacSeed') frqSave(frqFac()).then(() => { toast('اتحفظت معاملات المشروع ✓'); renderFrq(); }).catch(() => toast('تعذر الحفظ'));
   else if (act === 'saveIdx') { const D = idxDraft; const doc = { code: 'FRQ-IDX', frq: 'idx', els: D.els, v: D.v }; frqSave(doc).then(() => { idxDraft = null; renderFrq(); toast('اتحفظ جدول الأرقام القياسية ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية مش مفعّلة على السيرفر')); }
   else if (act === 'impIdx') importIdxFile();
+  else if (act === 'impBul') bulletinUpload();
   else if (act === 'addMonth') { const m = mpVal($('tabFrq').querySelector('[data-mp=idxnew]')); if (!m) { toast('اختار الشهر والسنة'); return; } const has = Object.values(idxDraft.v).some((r) => r[m] != null) || idxDraft.extra.includes(m); if (!has) idxDraft.extra.push(m); idxDraft.hl = m; idxDraft.dirty = true; renderFrq(); toast(has ? ymLabel(m) + ' موجود بالفعل' : 'اتضاف ' + ymLabel(m) + ' — اكتب القيم ودوس حفظ'); const c = $('tabFrq').querySelector('.idx-tbl th.hl'); if (c) c.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   else if (act === 'addEl') { const n = $('idxNewE').value.trim(); if (!n) { toast('اكتب اسم العنصر'); return; } if (idxDraft.els.some((e) => e[0] === n)) { toast('العنصر موجود'); return; } idxDraft.els.push([n, pn($('idxNewP').value)]); idxDraft.hle = n; idxDraft.dirty = true; renderFrq(); toast('اتضاف «' + n + '» آخر الجدول — اكتب قيمه ودوس حفظ'); const r = $('tabFrq').querySelector('.idx-tbl tr.hl'); if (r) r.scrollIntoView({ block: 'center' }); }
   else if (act === 'addSdOrd') { const nm = ($('sdOrdNew').value || '').trim(); if (!nm) toast('اكتب اسم أمر الإسناد'); else if (ORDERS.includes(nm)) toast('الأمر ده موجود قبل كده'); else { const doc = { code: 'SDORD', extra: ((cat.get('SDORD') || {}).extra || []).concat([nm]) }; store.setCat('SDORD', doc).then(() => { cat.set('SDORD', doc); loadProject(); ordDraft = null; renderFrq(); toast('اتضاف أمر الإسناد ✓ — حدد له شهر الأساس'); }).catch(() => toast('الصلاحية للأدمن بس')); } }
@@ -3999,7 +4232,7 @@ async function exportStmt(S) {
   const sm = stockMoves(S); if (sm.length) { wr.addRow([]); wr.addRow(['', 'التشوينات: المشال مقابل النازل أعمال']); sm.forEach((x) => wr.addRow(['', x.L.n, '', `المشال ${fmtQ(x.moved)} · النازل أعمال ${fmtQ(x.added)} · الفرق ${fmtQ(x.diff)}`])); }
   wr.getRow(1).eachCell((c) => { c.font = { ...bold, color: { argb: 'FFFFFFFF' } }; c.fill = fillNavy; });
   const buf = await wb.xlsx.writeBuffer();
-  const name = `مستخلص جاري ${String(S.no || '').padStart(2, '0')} فروق اسعار - من البرنامج.xlsx`;
+  const name = `مستخلص جاري ${String(S.no || '').padStart(2, '0')}${S.sup ? ' مكمل ' + S.sup : ''} فروق اسعار - من البرنامج.xlsx`;
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   /* نسخة الموبايل (APK): نحفظ الملف ونفتح قايمة المشاركة عشان يتفتح بالإكسيل أو يتبعت */
   const CP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor.Plugins : null;
