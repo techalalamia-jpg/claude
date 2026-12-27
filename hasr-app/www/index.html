@@ -3527,7 +3527,7 @@ function frqIssues(S, C) {
     if (x.dI) parts.push(`نسبة الصرف السابقة ${pctTxt(+L.I || 0)} والمسجل كنسبة حالية في جاري ${pc.P.no} ${pctTxt(x.eI)}`);
     out.push({ lvl: 'warn', i, prev: 1, msg: (x.has ? 'السابقة غير مطابقة: ' : `البند مش موجود في جاري ${pc.P.no}: `) + parts.join(' — ') }); });
   pc.missing.forEach((L) => out.push({ lvl: 'warn', i: null, prev: 1, msg: `بند ${L.n} (${L.w === 's' ? 'تشوين' : 'أعمال'}) موجود في جاري ${pc.P.no} بإجمالي ${fmtQ(+L.G || 0)} ومش موجود في المستخلص ده.` }));
-  Object.keys(missM).forEach((k) => { const [m, n] = k.split('|'); out.push({ lvl: 'err', i: null, msg: `مفيش رقم قياسي لـ«${n}» في ${ymLabel(m)} (${missM[k]} بند).` }); });
+  Object.keys(missM).forEach((k) => { const [m, n] = k.split('|'); out.push({ lvl: 'err', i: null, idx: [n, m], msg: `مفيش رقم قياسي لـ«${n}» في ${ymLabel(m)} (${missM[k]} بند).` }); });
   S.lines.forEach((L, i) => { const ap = L.c && FRQ_FAC_SEED_SD.n1ap && FRQ_FAC_SEED_SD.n1ap[L.c]; if (ap && frqFac().src[L.c] === 'new1') out.push({ lvl: 'warn', i, msg: 'معاملات مستجدة 1 من جدول الاستشاري بتقريب: ' + ap.map((x) => x[0] + ' ← اتحسب على «' + x[1] + '» (مفيش رقم قياسي بنفس الاسم، أضفه لو عايز)').join('، ') }); });
   (S.skp || []).forEach((msg) => out.push({ lvl: 'err', i: null, msg: 'بند اتشال من الملف ومنقرّاش: ' + msg }));
   (S.ixw || []).forEach((msg) => out.push({ lvl: 'warn', i: null, msg }));
@@ -3773,7 +3773,7 @@ function exportPos(S) {
 function issPanelHTML(iss, sm, S) {
   const pos = exportPos(S), multi = new Set(Object.values(pos).map((v) => v.sh)).size > 1;
   const g = (lv) => iss.filter((x) => x.lvl === lv);
-  const line = (x) => `<li class="${x.lvl}">${x.i != null ? `<button type="button" class="linkish" data-goto="${x.i}">بند ${esc(S.lines[x.i].n)} (${S.lines[x.i].w === 's' ? 'تشوين' : 'أعمال'})</button> <b class="rowno">${pos[x.i] ? (multi ? pos[x.i].sh + ' — ' : '') + 'صف ' + pos[x.i].row : ''}</b> — ` : ''}${esc(x.msg)}</li>`;
+  const line = (x) => `<li class="${x.lvl}">${x.i != null ? `<button type="button" class="linkish" data-goto="${x.i}">بند ${esc(S.lines[x.i].n)} (${S.lines[x.i].w === 's' ? 'تشوين' : 'أعمال'})</button> <b class="rowno">${pos[x.i] ? (multi ? pos[x.i].sh + ' — ' : '') + 'صف ' + pos[x.i].row : ''}</b> — ` : ''}${esc(x.msg)}${x.idx ? ` <button type="button" class="small" data-goidx="${esc(x.idx[0])}|${x.idx[1]}">➕ ضيف الرقم</button>` : ''}</li>`;
   return `<div class="frq-iss"><div class="cols">
     <div><h4>أخطاء (${g('err').length})</h4><ul>${g('err').map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div>
     <div><h4>تنبيهات (${g('warn').length})</h4><ul>${g('warn').slice(0, 200).map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div>
@@ -4294,6 +4294,7 @@ function frqClick(ev) {
   const tg = t.closest('[data-tg]'); if (tg) { const i = +tg.dataset.tg; if (frqOpen.has(i)) frqOpen.delete(i); else frqOpen.add(i); renderFrq(); return; }
   const pt = t.closest('[data-part]'); if (pt) { frqF.part = pt.dataset.part; renderFrq(); return; }
   const fs = t.closest('[data-fst]'); if (fs) { facF.st = fs.dataset.fst; renderFrq(); return; }
+  const gi = t.closest('[data-goidx]'); if (gi) { const [n, m] = gi.dataset.goidx.split('|'); frqShowIss = false; frqGo('idx'); setTimeout(() => { if (!idxDraft) return; const D = idxDraft; if (frqCanIdx()) { if (!D.els.some((e) => e[0] === n)) { D.els.push([n, null]); D.dirty = true; } if (!D.extra.includes(m) && !Object.values(D.v).some((r) => r[m] != null)) { D.extra.push(m); D.dirty = true; } } D.hl = m; D.hle = n; renderFrq(); const r = D.els.findIndex((e) => e[0] === n), inp = $('tabFrq').querySelector(`input[data-ix="${r}|${m}"]`); if (inp) { inp.scrollIntoView({ block: 'center', inline: 'center' }); inp.focus(); } toast(frqCanIdx() ? 'اكتب رقم «' + n + '» لشهر ' + ymLabel(m) + ' وبعدين «حفظ الجدول»' : 'العرض فقط — مفيش صلاحية تعديل'); }, 150); return; }
   const gt = t.closest('[data-goto]'); if (gt) { const i = +gt.dataset.goto; frqF = { part: '', sec: '', q: '', iss: false }; frqOpen.add(i); renderFrq(); const tr = $('tabFrq').querySelector(`tr.ln[data-i="${i}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 1600); } return; }
   const lfe = t.closest('[data-lfe]'); if (lfe) { openFacEd(null, +lfe.dataset.lfe); return; }
   const lap = t.closest('[data-lap]'); if (lap) { const L = frqDraft.lines[+lap.dataset.lap]; L.el = JSON.parse(JSON.stringify(frqFac().fx[L.c])); frqDirty = true; renderFrq(); return; }
@@ -4494,7 +4495,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.27-1730';
+const HASR_WEB_VER = '2026.12.27-1750';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
