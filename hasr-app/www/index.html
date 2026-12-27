@@ -280,7 +280,7 @@ header.top{position:relative}
 .cfm-box{background:var(--surface);color:var(--fg);border-radius:14px;padding:20px;width:min(340px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.4);margin:auto}
 #cfm{display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);position:fixed;inset:0}
 #cfm[hidden]{display:none}
-.cfm-box p{margin:0 0 14px;font-size:16px;line-height:1.7}
+.cfm-box p{white-space:pre-line;margin:0 0 14px;font-size:16px;line-height:1.7}
 .subtabs{display:flex;gap:8px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
 .subtabs button{border-radius:20px;padding:6px 14px;font-size:13px;white-space:nowrap}
 .subtabs button[aria-pressed=true]{background:var(--navy);color:var(--on-navy);border-color:var(--navy)}
@@ -3770,11 +3770,31 @@ function exportPos(S) {
   });
   return out;
 }
+function pickIdxEl(n, m) {
+  return new Promise((res) => {
+    const names = idxNames().filter((x) => x !== n), ov = document.createElement('div');
+    ov.style.cssText = 'display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);position:fixed;inset:0;z-index:310';
+    ov.innerHTML = `<div class="cfm-box" style="width:min(480px,94vw)" role="dialog" aria-modal="true"><p><b>«${esc(n)}»</b> مفيش له رقم قياسي في ${ymLabel(m)}.</p><label class="f" for="pxi">احسبه على عنصر موجود في الجدول (من القديم):</label><input list="pxl" id="pxi" placeholder="اختار أو اكتب اسم العنصر…" style="width:100%"><datalist id="pxl">${names.map((x) => `<option value="${esc(x)}">`).join('')}</datalist><div class="acts" style="margin-top:14px;flex-wrap:wrap"><button type="button" class="primary" data-p="use">احسبه على العنصر ده</button><button type="button" data-p="add">أضيفه كعنصر جديد</button><button type="button" data-p="no">إلغاء</button></div></div>`;
+    document.body.appendChild(ov);
+    const done = (v) => { ov.remove(); res(v); };
+    ov.addEventListener('click', (ev) => { const b = ev.target.closest('[data-p]'); if (!b) return; const p = b.dataset.p;
+      if (p === 'use') { const v = $('pxi').value.trim(); if (!names.includes(v)) { toast('اختار عنصر من القايمة'); return; } done({ use: v }); } else if (p === 'add') done({ add: true }); else done(null); });
+  });
+}
+/* بيبدّل اسم عنصر التغير في معاملات البنود وفي بنود المستخلص المفتوح */
+async function renameEl(oldN, newN) {
+  const F = JSON.parse(JSON.stringify(frqFac())); let k = 0;
+  const fix = (arr) => { if (!arr || !arr.some((e) => e[0] === oldN)) return arr; k++; const out = []; arr.forEach((e) => { const x = e[0] === oldN ? newN : e[0], ex = out.find((o) => o[0] === x); if (ex) ex[1] = Math.round((ex[1] + e[1]) * 1e6) / 1e6; else out.push([x].concat(e.slice(1))); }); return out; };
+  Object.keys(F.fx || {}).forEach((c) => { F.fx[c] = fix(F.fx[c]); });
+  let n2 = 0; frqDraft.lines.forEach((L) => { const b = JSON.stringify([L.el, L.op, L.eb]); L.el = fix(L.el) || L.el; if (L.op) L.op = fix(L.op); if (L.eb && L.eb[oldN]) { L.eb[newN] = L.eb[oldN]; delete L.eb[oldN]; } if (b !== JSON.stringify([L.el, L.op, L.eb])) n2++; });
+  if (k) { try { await frqSave(F); } catch (e) { toast('تعذر حفظ المعاملات — الصلاحية للأدمن بس'); return false; } }
+  if (n2) frqDirty = true; return { fac: k, lines: n2 };
+}
 function issPanelHTML(iss, sm, S) {
   const pos = exportPos(S), multi = new Set(Object.values(pos).map((v) => v.sh)).size > 1;
   const g = (lv) => iss.filter((x) => x.lvl === lv);
   const line = (x) => `<li class="${x.lvl}">${x.i != null ? `<button type="button" class="linkish" data-goto="${x.i}">بند ${esc(S.lines[x.i].n)} (${S.lines[x.i].w === 's' ? 'تشوين' : 'أعمال'})</button> <b class="rowno">${pos[x.i] ? (multi ? pos[x.i].sh + ' — ' : '') + 'صف ' + pos[x.i].row : ''}</b> — ` : ''}${esc(x.msg)}${x.idx ? ` <button type="button" class="small" data-goidx="${esc(x.idx[0])}|${x.idx[1]}">➕ ضيف الرقم</button>` : ''}</li>`;
-  return `<div class="frq-iss"><div class="cols">
+  return `<div class="frq-iss"><div class="acts" style="margin-bottom:6px"><button type="button" class="small" data-act="refIss">🔄 تحديث المراجعة</button></div><div class="cols">
     <div><h4>أخطاء (${g('err').length})</h4><ul>${g('err').map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div>
     <div><h4>تنبيهات (${g('warn').length})</h4><ul>${g('warn').slice(0, 200).map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div>
     <div><h4>معلومات (${g('info').length})</h4><ul>${g('info').slice(0, 100).map(line).join('') || '<li class="ok">مفيش</li>'}</ul></div></div>
@@ -3864,13 +3884,13 @@ function closeFacEd() { $('overlay7').hidden = true; facEd = null; document.body
 function idxHTML() {
   if (!idxDraft) { const I = frqIdx(); idxDraft = { els: JSON.parse(JSON.stringify(I.els)), v: JSON.parse(JSON.stringify(I.v)), bl: JSON.parse(JSON.stringify(I.bl || {})), extra: [], dirty: false, seed: !!I.seed }; }
   const D = idxDraft, ro = !frqCanIdx();
-  const months = [...new Set([...Object.values(D.v).flatMap((r) => Object.keys(r)), ...D.extra])].sort().reverse();
+  const months = [...new Set([...Object.values(D.v).flatMap((r) => Object.keys(r)), ...D.extra])].sort();
   return `<div class="frq-head"><div><h2>الأرقام القياسية</h2><p class="note">جدول واحد مشترك لكل المشاريع: قيمة كل عنصر في كل شهر. ${D.seed ? 'البيانات الحالية متجهزة من شيتات «الأرقام القياسية» في جاري 1 لـ 4 — دوس «حفظ الجدول» عشان تتثبت.' : ''}</p></div>
     <div class="acts">${ro ? '' : `<button type="button" class="primary" data-act="saveIdx" ${D.dirty || D.seed ? '' : 'disabled'}>${D.dirty || D.seed ? 'حفظ الجدول' : 'محفوظ ✓'}</button><button type="button" data-act="impIdx">⬆ استيراد من إكسيل</button><button type="button" data-act="impBul">📄 رفع نشرة PDF</button>`}</div></div>
     ${ro ? '' : `<div class="idx-add"><div class="box"><b>إضافة شهر جديد</b>${monthPick('idxnew', '')}<button type="button" class="primary small" data-act="addMonth">＋ إضافة الشهر</button></div><div class="box"><b>إضافة عنصر (بند تغير) جديد</b><input type="text" id="idxNewE" placeholder="مثال: الألومنيوم ومنتجاته"><input type="text" id="idxNewP" class="q" inputmode="numeric" placeholder="رقم الصفحة" style="max-width:110px"><button type="button" class="primary small" data-act="addEl">＋ إضافة العنصر</button></div></div>
-    <p class="note">أحدث شهر بيظهر الأول جنب أسماء العناصر. اكتب القيم في الخانات ودوس «حفظ الجدول».</p>`}
+    <p class="note">الشهور من اليمين للشمال: أقدم شهر جنب أسماء العناصر وأحدث شهر في الآخر. اكتب القيم في الخانات ودوس «حفظ الجدول».</p>`}
     <div class="tbl idx-tbl"><table><thead><tr><th class="stick">بنود التغير</th>${months.map((m) => `<th class="num ${idxDraft.hl === m ? 'hl' : ''}">${ymLabel(m)}${ro ? '' : ` <button type="button" class="xm" data-delm="${m}" aria-label="حذف الشهر">✕</button>`}</th>`).join('')}</tr></thead><tbody>
-    ${D.els.map(([n, pg], r) => `<tr class="${idxDraft.hle === n ? 'hl' : ''}"><td class="stick">${esc(n)}${pg ? ` <span class="sm">ص${esc(pg)}</span>` : ''}</td>${months.map((m) => { const v = (D.v[n] || {})[m]; return `<td class="${idxDraft.hl === m ? 'hl' : ''}"><input class="q ix" data-ix="${r}|${m}" value="${v == null ? '' : v}" ${ro} inputmode="decimal"></td>`; }).join('')}</tr>`).join('')}
+    ${D.els.map(([n, pg], r) => `<tr class="${idxDraft.hle === n ? 'hl' : ''}"><td class="stick">${esc(n)}${pg ? ` <span class="sm">ص${esc(pg)}</span>` : ''}${ro ? '' : ` <button type="button" class="xm" data-delel="${r}" aria-label="حذف العنصر" title="حذف العنصر">✕</button>`}</td>${months.map((m) => { const v = (D.v[n] || {})[m]; return `<td class="${idxDraft.hl === m ? 'hl' : ''}"><input class="q ix" data-ix="${r}|${m}" value="${v == null ? '' : v}" ${ro} inputmode="decimal"></td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div>`;
 }
 
@@ -4294,12 +4314,16 @@ function frqClick(ev) {
   const tg = t.closest('[data-tg]'); if (tg) { const i = +tg.dataset.tg; if (frqOpen.has(i)) frqOpen.delete(i); else frqOpen.add(i); renderFrq(); return; }
   const pt = t.closest('[data-part]'); if (pt) { frqF.part = pt.dataset.part; renderFrq(); return; }
   const fs = t.closest('[data-fst]'); if (fs) { facF.st = fs.dataset.fst; renderFrq(); return; }
-  const gi = t.closest('[data-goidx]'); if (gi) { const [n, m] = gi.dataset.goidx.split('|'); frqShowIss = false; frqGo('idx'); setTimeout(() => { if (!idxDraft) return; const D = idxDraft; if (frqCanIdx()) { if (!D.els.some((e) => e[0] === n)) { D.els.push([n, null]); D.dirty = true; } if (!D.extra.includes(m) && !Object.values(D.v).some((r) => r[m] != null)) { D.extra.push(m); D.dirty = true; } } D.hl = m; D.hle = n; renderFrq(); const r = D.els.findIndex((e) => e[0] === n), inp = $('tabFrq').querySelector(`input[data-ix="${r}|${m}"]`); if (inp) { inp.scrollIntoView({ block: 'center', inline: 'center' }); inp.focus(); } toast(frqCanIdx() ? 'اكتب رقم «' + n + '» لشهر ' + ymLabel(m) + ' وبعدين «حفظ الجدول»' : 'العرض فقط — مفيش صلاحية تعديل'); }, 150); return; }
+  const gi = t.closest('[data-goidx]'); if (gi) { const [n, m] = gi.dataset.goidx.split('|'); (async () => { const ch = await pickIdxEl(n, m); if (!ch) return;
+    if (ch.use) { const r = await renameEl(n, ch.use); if (!r) return; renderFrq(); toast(`«${n}» بقى بيتحسب على «${ch.use}» (${r.fac} بند في المقايسة، ${r.lines} بند في المستخلص) — احفظ المستخلص`); return; }
+    frqShowIss = false; frqGo('idx'); setTimeout(() => { if (!idxDraft) return; const D = idxDraft; if (frqCanIdx()) { if (!D.els.some((e) => e[0] === n)) { D.els.push([n, null]); D.dirty = true; } if (!D.extra.includes(m) && !Object.values(D.v).some((r) => r[m] != null)) { D.extra.push(m); D.dirty = true; } } D.hl = m; D.hle = n; renderFrq(); const r = D.els.findIndex((e) => e[0] === n), inp = $('tabFrq').querySelector(`input[data-ix="${r}|${m}"]`); if (inp) { inp.scrollIntoView({ block: 'center', inline: 'center' }); inp.focus(); } toast(frqCanIdx() ? 'اكتب رقم «' + n + '» لشهر ' + ymLabel(m) + ' وبعدين «حفظ الجدول»' : 'العرض فقط — مفيش صلاحية تعديل'); }, 150); })(); return; }
   const gt = t.closest('[data-goto]'); if (gt) { const i = +gt.dataset.goto; frqF = { part: '', sec: '', q: '', iss: false }; frqOpen.add(i); renderFrq(); const tr = $('tabFrq').querySelector(`tr.ln[data-i="${i}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 1600); } return; }
   const lfe = t.closest('[data-lfe]'); if (lfe) { openFacEd(null, +lfe.dataset.lfe); return; }
   const lap = t.closest('[data-lap]'); if (lap) { const L = frqDraft.lines[+lap.dataset.lap]; L.el = JSON.parse(JSON.stringify(frqFac().fx[L.c])); frqDirty = true; renderFrq(); return; }
   const lsp = t.closest('[data-lsp]'); if (lsp) { const i = +lsp.dataset.lsp, x = prevCheck(frqDraft).m.get(i); if (x) { frqDraft.lines[i].E = x.eE; frqDraft.lines[i].I = x.eI; frqDirty = true; renderFrq(); } return; }
   const okl = t.closest('[data-okl]'); if (okl) { delete frqDraft.lines[+okl.dataset.okl].lm; frqDirty = true; renderFrq(); return; }
+  const de = t.closest('[data-delel]'); if (de) { if (!frqCanIdx()) { toast('مفيش صلاحية تعديل الأرقام القياسية'); return; } const r = +de.dataset.delel, n = idxDraft.els[r] && idxDraft.els[r][0]; if (!n) return; const used = Object.values(frqFac().fx || {}).filter((a) => (a || []).some((e) => e[0] === n)).length, nm = Object.keys(idxDraft.v[n] || {}).length;
+    askConfirm(`حذف عنصر التغير «${n}» بكل أرقامه (${nm} شهر) من جدول الأرقام القياسية؟${used ? `\nالعنصر مستخدم في معاملات ${used} بند — هيظهر لهم خطأ «مفيش رقم قياسي».` : ''}\nالحذف بيثبت لما تدوس «حفظ الجدول».`, 'حذف').then((y) => { if (!y) return; idxDraft.els.splice(r, 1); delete idxDraft.v[n]; idxDraft.dirty = true; renderFrq(); toast('اتشال العنصر — دوس «حفظ الجدول»'); }); return; }
   const dm = t.closest('[data-delm]'); if (dm) { const m = dm.dataset.delm; askConfirm(`حذف عمود ${ymLabel(m)} بكل قيمه من الجدول؟`, 'حذف').then((y) => { if (!y) return; Object.values(idxDraft.v).forEach((r) => { delete r[m]; }); idxDraft.extra = idxDraft.extra.filter((x) => x !== m); idxDraft.dirty = true; renderFrq(); }); return; }
   const rm = t.closest('[data-rm]'); if (rm) { const i = +rm.dataset.rm; askConfirm('حذف البند ده من المستخلص؟', 'حذف').then((y) => { if (!y) return; frqDraft.lines.splice(i, 1); frqOpen.clear(); frqDirty = true; renderFrq(); }); return; }
   const a = t.closest('[data-act]'); if (!a) return;
@@ -4308,6 +4332,7 @@ function frqClick(ev) {
   else if (act === 'impStmt') importStmtFile(false);
   else if (act === 'newSup') { if (frqDirty) { toast('احفظ التعديلات الأول وبعدين ضيف المكمل'); return; } importStmtFile(false, { sup: true }); }
   else if (act === 'impInto') askConfirm('الاستيراد هيستبدل كل بنود المستخلص ده ببنود الملف. نكمل؟', 'استيراد').then((y) => { if (y) importStmtFile(true); });
+  else if (act === 'refIss') { renderFrq(); toast('المراجعة اتحدّثت'); }
   else if (act === 'togIss') { frqShowIss = !frqShowIss; renderFrq(); }
   else if (act === 'syncPrev') { const pc = prevCheck(frqDraft); askConfirm(`تغيير الكمية السابقة ونسبة الصرف السابقة في ${pc.m.size} بند عشان تبقى زي إجماليات جاري ${pc.P.no}؟`, 'مطابقة').then((y) => { if (!y) return; pc.m.forEach((x, i) => { frqDraft.lines[i].E = x.eE; frqDraft.lines[i].I = x.eI; }); frqDirty = true; renderFrq(); }); }
   else if (act === 'saveStmt') { frqSave(frqDraft).then((b) => { frqDraft = JSON.parse(JSON.stringify(b)); frqDirty = false; renderFrq(); toast('اتحفظ المستخلص ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس')); }
@@ -4495,7 +4520,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.27-1750';
+const HASR_WEB_VER = '2026.12.27-1830';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
