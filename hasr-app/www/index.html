@@ -3462,7 +3462,7 @@ const facSum = (els) => (els || []).reduce((s, e) => s + (+e[1] || 0), 0);
 const sameEls = (a, b) => { const k = (x) => JSON.stringify((x || []).map((e) => [String(e[0]).trim(), Math.round((+e[1] || 0) * 1e4)]).sort()); return k(a) === k(b); };
 /* معاملات التغير ثابتة للبند الواحد في المشروع (بتتعدل من المقايسات أو من «معاملات التغير») وأي تعديل بيأثر على كل المستخلصات.
    النسب المكتوبة في ملف مستخلص مستورد بتتحفظ للمقارنة بس، وبتتستخدم مؤقتاً لو البند لسه مالوش معاملات. */
-function lineFactors(L, F) { F = F || frqFac(); if (L.fe && L.el && L.el.length) return { els: L.el, from: 'file' }; const ap = L.c && F.fx[L.c]; if (ap && ap.length) return { els: ap, from: 'ap' }; if (L.el && L.el.length) return { els: L.el, from: 'file' }; return { els: [], from: 'none' }; }
+function lineFactors(L, F) { F = F || frqFac(); const ap = L.c && F.fx[L.c]; if (ap && ap.length) return { els: ap, from: 'ap' }; if (L.el && L.el.length) return { els: L.el, from: 'file' }; return { els: [], from: 'none' }; }
 const lineKey = (L) => (L.c || (L.t + '|' + L.n)) + '|' + (L.w === 's' ? 's' : 'w') + '|' + (L.o || '');
 function prevOf(S) {
   /* الأصلي يتلحق على أصلي اللي قبله، والمكمل يتلحق على مكمل اللي قبله (مش على الأصلي) */
@@ -3529,6 +3529,7 @@ function frqIssues(S, C) {
   pc.missing.forEach((L) => out.push({ lvl: 'warn', i: null, prev: 1, msg: `بند ${L.n} (${L.w === 's' ? 'تشوين' : 'أعمال'}) موجود في جاري ${pc.P.no} بإجمالي ${fmtQ(+L.G || 0)} ومش موجود في المستخلص ده.` }));
   Object.keys(missM).forEach((k) => { const [m, n] = k.split('|'); out.push({ lvl: 'err', i: null, msg: `مفيش رقم قياسي لـ«${n}» في ${ymLabel(m)} (${missM[k]} بند).` }); });
   S.lines.forEach((L, i) => { const ap = L.c && FRQ_FAC_SEED_SD.n1ap && FRQ_FAC_SEED_SD.n1ap[L.c]; if (ap && frqFac().src[L.c] === 'new1') out.push({ lvl: 'warn', i, msg: 'معاملات مستجدة 1 من جدول الاستشاري بتقريب: ' + ap.map((x) => x[0] + ' ← اتحسب على «' + x[1] + '» (مفيش رقم قياسي بنفس الاسم، أضفه لو عايز)').join('، ') }); });
+  (S.skp || []).forEach((msg) => out.push({ lvl: 'err', i: null, msg: 'بند اتشال من الملف ومنقرّاش: ' + msg }));
   (S.ixw || []).forEach((msg) => out.push({ lvl: 'warn', i: null, msg }));
   /* مراجعة تتابع الأرقام القياسية: من أقدم شهر أساس (مارس 2023 مثلاً) لحد شهر المستخلص */
   { const els = new Set(); C.res.forEach((r) => (r.rows || []).forEach((e) => { if (e.n) els.add(e.n); })); const bases = S.lines.map((L) => dates[L.o]).filter(Boolean).sort(), st0 = bases[0];
@@ -3586,7 +3587,7 @@ function stmtHdrOf(sh) {
 }
 function parseStmtSheet(sh) {
   const H = stmtHdrOf(sh); if (!H) return null;
-  const R = sh.rows, hr = H.hr, off = H.off, lines = []; let part = 'w', sec = null, cur = null, grp = '';
+  const R = sh.rows, hr = H.hr, off = H.off, lines = [], skipped = []; let part = 'w', sec = null, cur = null, grp = '';
   const row5 = R[hr + 1] || [];
   /* شكلين للشيت: أول مستخلص (كمية مستحقة + نسبة صرف بس) والمستخلصات اللي بعده (سابقة + إجمالي + نسبتين) — وشيت المكمل بيبدأ بعمود زيادة (مسلسل) */
   const f1 = /المستحق/.test(String((R[hr] || [])[4 + off] || '')) && !/السابق/.test(String((R[hr] || [])[4 + off] || ''));
@@ -3599,12 +3600,13 @@ function parseStmtSheet(sh) {
     if (!c && /المستجد/.test(txt)) { grp = 'مستجد'; cur = null; continue; }
     if (!c && /تشوين/.test(txt)) { part = 's'; cur = null; continue; }
     if (!c && /إجمالي|اجمالي|الإجمالي|الاجمالي/.test(txt)) { cur = null; continue; }
-    if ((a || b) && !c && d == null) { const s = secOf(txt); if (s) { sec = s; cur = null; } continue; }
+    if ((a || b) && !c && d == null) { const s = secOf(txt); if (s) { sec = s; cur = null; } else if (a && [4, 5, 6, 7].some((k) => cellN(x[k]) != null)) skipped.push(`صف ${r + 1} في «${sh.name}»: بند ${a} ${b.slice(0, 50)} (من غير عناصر تغير)`); continue; }
+    if (c && !cur && !a) { skipped.push(`صف ${r + 1} في «${sh.name}»: عنصر «${c}» من غير بند قبله`); continue; }
     if (c && a) { cur = f1 ? { w: part, t: sec, n: a, d: b, el: [], E: 0, G: cellN(x[4]), H: cellN(x[5]), I: 0, J: cellN(x[10]), O: 0 }
       : { w: part, t: sec, n: a, d: b, el: [], E: cellN(x[4]), G: cellN(x[6]), H: cellN(x[7]), I: cellN(x[8]), J: cellN(x[9]), O: 0 }; if (grp) cur.g = grp; lines.push(cur); }
     if (c && cur) { cur.el.push([c, d == null ? 0 : Math.round(d * 1e6) / 1e6]); if (!f1) { const op = cellN(x[10]); if (op != null) (cur.op || (cur.op = [])).push([c, op]); } const o = cellN(x[f1 ? 11 : 14]); if (o != null) cur.O += o; }
   }
-  return { meta, lines };
+  return { meta, lines, skipped };
 }
 function parseStmtSheets(sheets) {
   const sh = sheets.find((s) => String((s.rows[3] || [])[0] || '').trim().startsWith('رقم البند')) || sheets.find((s) => s.rows.slice(0, 8).some((r) => String(r[0] || '').includes('رقم البند')));
@@ -3940,7 +3942,7 @@ async function importStmtBook(f, book, sheets) {
       R.lines.forEach((L) => { if (L.g !== 'تجاوز' || !nd(L)) return; const m = ML.find((x) => nd(x) === nd(L) && x.w === L.w && String(x.n).trim() === String(L.n).trim()) || ML.find((x) => nd(x) === nd(L) && x.w === L.w);
         if (!m) return; if (m.c) { L.c = m.c; L.t = m.t || L.t; L.u = m.u || L.u; delete L.lm; } else if (m.el && m.el.length) L.el = m.el; }); }
     R.lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9 && L.el.every((e) => _nm.includes(e[0]))) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
-    const S = { code: ex ? ex.code : 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: b.P.meta.month || '', lines: R.lines, src: f.name, fileTotal: R.sumO }; if (sup) S.sup = sup;
+    const S = { code: ex ? ex.code : 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: b.P.meta.month || '', lines: R.lines, src: f.name, fileTotal: R.sumO }; if (sup) S.sup = sup; if (b.P.skipped && b.P.skipped.length) S.skp = b.P.skipped.slice(0, 40);
     if (ixw.length && (!sup || !docs.length)) S.ixw = ixw.slice(0, 60);
     docs.push({ S, b, R });
   }
@@ -3974,7 +3976,7 @@ async function importStmtFile(into, opt) {
     if (ex && !(await askConfirm(`جاري ${no} موجود بالفعل — تستبدله ببيانات الملف ده؟`, 'استبدال'))) return;
     S = { code: ex ? ex.code : 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: P.meta.month || '', lines, src: f.name };
   }
-  S.fileTotal = sumO; S.src = f.name;
+  S.fileTotal = sumO; S.src = f.name; if (P.skipped && P.skipped.length) S.skp = P.skipped.slice(0, 40); else delete S.skp;
   const od = frqOrd(); let setBase = false;
   if (P.meta.base && !od.dates[ORDERS[0]]) { const D = JSON.parse(JSON.stringify(od)); D.dates[ORDERS[0]] = P.meta.base; try { await frqSave(D); setBase = true; } catch (e) {} }
   try { if (added) await frqSave(F); await frqSave(S); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; }
@@ -4492,7 +4494,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.27-1650';
+const HASR_WEB_VER = '2026.12.27-1730';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
