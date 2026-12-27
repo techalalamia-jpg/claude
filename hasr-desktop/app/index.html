@@ -3511,7 +3511,6 @@ function frqIssues(S, C) {
   S.lines.forEach((L, i) => {
     const r = C.res[i], it = L.c ? byCode.get(L.c) : null;
     if (r.from === 'none') out.push({ lvl: 'err', i, msg: 'البند مالوش معاملات تغير.' });
-    (r.rows || []).forEach((e) => { if (e.m != null && Math.abs(e.m) > 0.5) out.push({ lvl: 'warn', i, msg: `رقم قياسي مشكوك فيه: «${e.n}» اتغير ${(e.m * 100).toFixed(0)}% (من ${e.k} إلى ${e.l}) — راجع الأرقام القياسية، يمكن فاصلة غلط.` }); });
     if (r.sumP > FRQ_MAX + 1e-9) out.push({ lvl: 'err', i, msg: `مجموع نسب العناصر ${pctTxt(r.sumP)} — أكبر من 95%.` });
     if (r.from === 'file') out.push({ lvl: 'warn', i, msg: 'البند مالوش معاملات تغير في المقايسة — الحساب ماشي مؤقتاً على النسب المكتوبة في ملف المستخلص.' });
     if (r.from === 'ap' && L.el && L.el.length && !sameEls(L.el, F.fx[L.c])) out.push({ lvl: 'warn', i, msg: `ملف الإكسيل بتاع جاري ${S.no} كان مكتوب فيه للبند ده نسب مختلفة (${L.el.map((e) => e[0] + ' ' + pctTxt(e[1])).join(' + ')}) عن معاملات البند المعتمدة (${F.fx[L.c].map((e) => e[0] + ' ' + pctTxt(e[1])).join(' + ')}). البرنامج حاسب بالمعتمدة.` });
@@ -3530,6 +3529,14 @@ function frqIssues(S, C) {
   pc.missing.forEach((L) => out.push({ lvl: 'warn', i: null, prev: 1, msg: `بند ${L.n} (${L.w === 's' ? 'تشوين' : 'أعمال'}) موجود في جاري ${pc.P.no} بإجمالي ${fmtQ(+L.G || 0)} ومش موجود في المستخلص ده.` }));
   Object.keys(missM).forEach((k) => { const [m, n] = k.split('|'); out.push({ lvl: 'err', i: null, msg: `مفيش رقم قياسي لـ«${n}» في ${ymLabel(m)} (${missM[k]} بند).` }); });
   S.lines.forEach((L, i) => { const ap = L.c && FRQ_FAC_SEED_SD.n1ap && FRQ_FAC_SEED_SD.n1ap[L.c]; if (ap && frqFac().src[L.c] === 'new1') out.push({ lvl: 'warn', i, msg: 'معاملات مستجدة 1 من جدول الاستشاري بتقريب: ' + ap.map((x) => x[0] + ' ← اتحسب على «' + x[1] + '» (مفيش رقم قياسي بنفس الاسم، أضفه لو عايز)').join('، ') }); });
+  (S.ixw || []).forEach((msg) => out.push({ lvl: 'warn', i: null, msg }));
+  /* مراجعة تتابع الأرقام القياسية: من أقدم شهر أساس (مارس 2023 مثلاً) لحد شهر المستخلص */
+  { const els = new Set(); C.res.forEach((r) => (r.rows || []).forEach((e) => { if (e.n) els.add(e.n); })); const bases = S.lines.map((L) => dates[L.o]).filter(Boolean).sort(), st0 = bases[0];
+    if (st0 && S.month) { const gap = {};
+      els.forEach((n) => { let pv = null, pm = null; for (let m = st0; m <= S.month; m = ymPlus(m, 1)) { const v = idxVal(n, m); if (v == null) { (gap[m] = gap[m] || []).push(n); pv = null; continue; }
+        if (pv != null && pv > 0) { const ch = (v / pv - 1) * 100, rt = v / pv; if (Math.abs(ch) > 25) out.push({ lvl: 'warn', i: null, msg: `تتابع الأرقام القياسية: «${n}» من ${ymLabel(pm)} (${pv}) إلى ${ymLabel(m)} (${v}) = ${ch > 0 ? '+' : ''}${ch.toFixed(0)}% في شهر واحد${(rt > 8 && rt < 12) || (rt > 0.08 && rt < 0.125) ? ' — شكله فاصلة غلط' : ''} — راجع الرقمين.` }); }
+        pv = v; pm = m; } });
+      const gm = Object.keys(gap).sort(); if (gm.length) out.push({ lvl: 'warn', i: null, msg: `تتابع الأرقام القياسية ناقص: ${gm.map((m) => `${ymLabel(m)} (${gap[m].length} من ${els.size} عنصر)`).join('، ')} — مقارنة قفزة الشهر بالشهر مش ممكنة فيهم.` }); } }
   S.lines.forEach((L, i) => { const base = dates[L.o], w = frqWait(L.o); if (!base || !w || !S.month) return; const el = ymPlus(base, w); if (S.month < el) out.push({ lvl: 'err', i, msg: `«${L.o}» ما بيسمحش بنزول البند في فروق الأسعار قبل ${w} شهور من تاريخ الأمر: متاح من ${ymLabel(el)} والمستخلص شهر ${ymLabel(S.month)}.` }); });
   return out;
 }
@@ -3917,13 +3924,16 @@ async function importStmtBook(f, book, sheets) {
   if (!no) { toast('مقدرتش أعرف رقم المستخلص من أسماء الشيتات'); return; }
   const exAll = frqStmts().filter((x) => (x.no || 0) === no);
   if (exAll.length && !(await askConfirm(`جاري ${no} موجود بالفعل — تستبدل الأجزاء اللي في الملف ده (${book.map((b) => b.role === 'sup' ? 'المكمل ' + b.sup : 'الأصلي').join(' + ')}) ببياناته؟`, 'استبدال'))) return;
-  /* أرقام قياسية ناقصة في البرنامج وموجودة في شيت «الأرقام القياسية» بتاع الملف: بتتضاف (الخانات الفاضية بس) */
-  let idxAdded = 0;
+  /* شيت «الأرقام القياسية» بتاع الملف: مراجعة (اختلاف عن البرنامج + تتابع الشهور) وإضافة الناقص */
+  let idxAdded = 0, idxUpd = 0; const ixw = [];
   try { const IP = sheets && parseIdxSheets(sheets);
-    if (IP) { const cur = frqIdx(), miss = []; IP.els.forEach(([n]) => Object.entries(IP.v[n] || {}).forEach(([m, x]) => { if (idxVal(n, m) == null && x != null && x !== '' && cur.v[n]) miss.push([n, m, +x]); }));
+    if (IP) { const cur = frqIdx(), miss = [];
+      IP.els.forEach(([n]) => { const fv = IP.v[n] || {}, ms = Object.keys(fv).filter((m) => fv[m] != null && fv[m] !== '').sort();
+        ms.forEach((m) => { const x = +fv[m], o = idxVal(n, m); if (o == null) { if (cur.v[n]) miss.push([n, m, x]); } else if (Math.abs(o - x) > 0.05) ixw.push(`الأرقام القياسية: «${n}» ${ymLabel(m)} — في البرنامج ${o} وفي ملف الإكسيل ${x} (البرنامج هو المعتمد)`); });
+        ms.forEach((m, i) => { const pm = ms[i - 1]; if (pm && ymPlus(pm, 1) === m && cur.v[n]) { const a = +fv[pm], c = +fv[m]; if (a > 0) { const ch = (c / a - 1) * 100, rt = c / a; if (Math.abs(ch) > 25) ixw.push(`ملف الإكسيل: «${n}» من ${ymLabel(pm)} (${a}) إلى ${ymLabel(m)} (${c}) = ${ch > 0 ? '+' : ''}${ch.toFixed(0)}% في شهر${(rt > 8 && rt < 12) || (rt > 0.08 && rt < 0.125) ? ' — شكله فاصلة غلط' : ''}`); } } }); });
       if (miss.length && await askConfirm(`شيت «الأرقام القياسية» في الملف فيه ${miss.length} قيمة ناقصة في برنامجك (عناصر موجودة عندك وشهور فاضية). تضيفها؟ (الخانات الفاضية بس — مفيش حاجة هتتغير)`, 'إضافة')) {
-        const D = { code: 'FRQ-IDX', frq: 'idx', els: JSON.parse(JSON.stringify(cur.els)), v: JSON.parse(JSON.stringify(cur.v)) };
-        miss.forEach(([n, m, x]) => { (D.v[n] || (D.v[n] = {}))[m] = x; idxAdded++; }); await frqSave(D); } } } catch (e) {}
+        const D = { code: 'FRQ-IDX', frq: 'idx', els: JSON.parse(JSON.stringify(cur.els)), v: JSON.parse(JSON.stringify(cur.v)), bl: cur.bl || {} };
+        miss.forEach(([n, m, x]) => { (D.v[n] || (D.v[n] = {}))[m] = x; idxAdded++; }); await frqSave(D); } } } catch (e) { /* الاستيراد يكمل */ }
   const F = JSON.parse(JSON.stringify(frqFac())), _nm = idxNames(); let added = 0; const docs = [];
   for (const b of book) {
     const R = await stmtLinesFrom(b.P, b.role === 'sup' ? await supOrderFor(b.P) : null), sup = b.role === 'sup' ? b.sup : 0, ex = exAll.find((x) => (x.sup || 0) === sup);
@@ -3932,6 +3942,7 @@ async function importStmtBook(f, book, sheets) {
         if (!m) return; if (m.c) { L.c = m.c; L.t = m.t || L.t; L.u = m.u || L.u; delete L.lm; } else if (m.el && m.el.length) L.el = m.el; }); }
     R.lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9 && L.el.every((e) => _nm.includes(e[0]))) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
     const S = { code: ex ? ex.code : 'FRQS-' + frqPid() + '-' + rid(''), frq: 'stmt', fp: frqPid(), no, month: b.P.meta.month || '', lines: R.lines, src: f.name, fileTotal: R.sumO }; if (sup) S.sup = sup;
+    if (ixw.length && (!sup || !docs.length)) S.ixw = ixw.slice(0, 60);
     docs.push({ S, b, R });
   }
   const od = frqOrd(), base = mainB && mainB.P.meta.base; let setBase = false;
@@ -3941,7 +3952,7 @@ async function importStmtBook(f, book, sheets) {
   frqDirty = false; frqView = 'stmt'; frqCode = first.S.code; frqDraft = JSON.parse(JSON.stringify(frqGetStmt(first.S.code))); frqOpen.clear(); renderFrq();
   const rep = docs.map((d) => { const C = calcStmt(frqGetStmt(d.S.code)), diff = Math.abs(d.R.sumO - C.tot) > 0.5;
     return `• ${d.b.role === 'sup' ? 'المكمل ' + d.b.sup : 'الأصلي'}: ${d.R.lines.length} بند (${d.R.linked} مربوط${d.R.lines.length - d.R.linked ? '، ' + (d.R.lines.length - d.R.linked) + ' مش مربوط' : ''}) — الملف ${fmtP(d.R.sumO)} / البرنامج ${fmtP(C.tot)} ${diff ? '⚠ فرق' : '✓'}`; }).join('\n');
-  await askConfirm(`اتحفظ جاري ${no}:\n${rep}${idxAdded ? `\nاتضاف ${idxAdded} رقم قياسي ناقص.` : ''}${added ? `\nاتضافت معاملات ${added} بند ماكانش ليهم معاملات.` : ''}${setBase ? `\nتاريخ «${ORDERS[0]}» اتسجل ${ymLabel(base)} من الملف.` : ''}\n\nتاب لكل جزء فوق (الأساسي / المكمل).`, 'تمام');
+  await askConfirm(`اتحفظ جاري ${no}:\n${rep}${idxAdded ? `\nاتضاف ${idxAdded} رقم قياسي ناقص.` : ''}${idxUpd ? `\nاتحدّث ${idxUpd} رقم قياسي بقيم الملف.` : ''}${added ? `\nاتضافت معاملات ${added} بند ماكانش ليهم معاملات.` : ''}${setBase ? `\nتاريخ «${ORDERS[0]}» اتسجل ${ymLabel(base)} من الملف.` : ''}\n\nتاب لكل جزء فوق (الأساسي / المكمل).`, 'تمام');
 }
 async function importStmtFile(into, opt) {
   const f = await pickFile('.xlsx,.xlsm'); if (!f) return;
@@ -4480,7 +4491,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.27-1450';
+const HASR_WEB_VER = '2026.12.27-1520';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
