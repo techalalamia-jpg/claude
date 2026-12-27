@@ -3509,6 +3509,7 @@ function frqIssues(S, C) {
   S.lines.forEach((L, i) => {
     const r = C.res[i], it = L.c ? byCode.get(L.c) : null;
     if (r.from === 'none') out.push({ lvl: 'err', i, msg: 'البند مالوش معاملات تغير.' });
+    (r.rows || []).forEach((e) => { if (e.m != null && Math.abs(e.m) > 0.5) out.push({ lvl: 'warn', i, msg: `رقم قياسي مشكوك فيه: «${e.n}» اتغير ${(e.m * 100).toFixed(0)}% (من ${e.k} إلى ${e.l}) — راجع الأرقام القياسية، يمكن فاصلة غلط.` }); });
     if (r.sumP > FRQ_MAX + 1e-9) out.push({ lvl: 'err', i, msg: `مجموع نسب العناصر ${pctTxt(r.sumP)} — أكبر من 95%.` });
     if (r.from === 'file') out.push({ lvl: 'warn', i, msg: 'البند مالوش معاملات تغير في المقايسة — الحساب ماشي مؤقتاً على النسب المكتوبة في ملف المستخلص.' });
     if (r.from === 'ap' && L.el && L.el.length && !sameEls(L.el, F.fx[L.c])) out.push({ lvl: 'warn', i, msg: `ملف الإكسيل بتاع جاري ${S.no} كان مكتوب فيه للبند ده نسب مختلفة (${L.el.map((e) => e[0] + ' ' + pctTxt(e[1])).join(' + ')}) عن معاملات البند المعتمدة (${F.fx[L.c].map((e) => e[0] + ' ' + pctTxt(e[1])).join(' + ')}). البرنامج حاسب بالمعتمدة.` });
