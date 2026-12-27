@@ -1961,6 +1961,7 @@ function buildMenu() {
     + (isAdmin ? it('dev', '🛠', 'خيارات المطور') : '')
     + it('theme', '🌙', 'المظهر: ' + (({ auto: 'تلقائي', dark: 'أسود', light: 'فاتح' })[lsGet('hasr-theme', 'auto')] || 'تلقائي'))
     + (supaSess ? it('logout', '🚪', 'تسجيل الخروج') : '')
+    + it('upd', '🔄', 'تحديث البرنامج لآخر إصدار')
     + (window.Android ? it('exit', '⏻', 'إغلاق التطبيق') : '') + '</div>' + '<div class="mu-ver">' + esc(appVer()) + '</div>';
 }
 $('menuBtn').addEventListener('click', (ev) => { ev.stopPropagation(); buildMenu(); $('menu').hidden = !$('menu').hidden; });
@@ -1975,6 +1976,7 @@ $('menu').addEventListener('click', async (ev) => {
   else if (b.dataset.mu === 'pdocs') openPE('docs');
   else if (b.dataset.mu === 'pstock') openPE('stock');
   else if (b.dataset.mu === 'pusers') openPE('users');
+  else if (b.dataset.mu === 'upd') appUpdate();
   else if (b.dataset.mu === 'exit') askExit();
   else if (b.dataset.mu === 'logout') { if (await askConfirm('تسجيل الخروج من هذا الحساب؟', 'تسجيل الخروج')) { lsSet(K_SESS, null); lsSet(K_CACHE, null); location.reload(); } }
 });
@@ -3988,8 +3990,8 @@ const BUL_MAP = [
   ['دهانات وورنيشات ومعاجين الحوائط', /^manufactureofpaintsandvarnishesenamels/],
   ['الزجاج ومنتجاته', /^manufactureofglassandglassproducts/],
   ['الزجاج المسطح', /^manufactureofflatglass/],
-  ['طوب طفلي', /^manufactureofstructuralnonrefractoryclaybuilding/],
-  ['سيراميك', /^manufactureofnonrefractoryceramichearthorwalltiles/],
+  ['طوب طفلي', /^manufactureofstructuralnon[a-z]?refractoryclaybuilding/],
+  ['سيراميك', /^manufactureofnon[a-z]?refractoryceramichearthorwall/],
   ['أدوات صحية', /^sanitaryware$/],
   ['الأسمنت البورتلاندى بأنواعه', /^portlandcementaluminouscement/],
   ['الجبس', /^quicklimeslakedlimeandhydrauliclime/],
@@ -4048,14 +4050,16 @@ async function bulReadPdf(pdf, onProg) {
   for (let p = 1; p <= pdf.numPages; p++) {
     if (onProg) onProg(p, pdf.numPages);
     const pg = await pdf.getPage(p), tc = await pg.getTextContent();
-    const its = tc.items.filter((x) => x.str && x.str.trim()).map((x) => ({ s: x.str, x: x.transform[4], y: x.transform[5], w: x.width }));
+    const vp = pg.getViewport({ scale: 1 });
+    /* الصفحات الأفقية (مدوّرة) — بنحول الإحداثيات لشكل الصفحة المعروضة */
+    const its = tc.items.filter((x) => x.str && x.str.trim()).map((x) => { const T = pdfjsLib.Util.transform(vp.transform, x.transform); return { s: x.str, x: T[4], y: vp.height - T[5], w: Math.abs(vp.rotation % 180 ? x.height || 0 : x.width) || x.width }; });
     const rows = []; its.sort((a, b) => b.y - a.y || a.x - b.x || (a.s === '.' ? -1 : 0));
     for (const it of its) { const r = rows.find((q) => Math.abs(q.y - it.y) <= 3); if (r) r.it.push(it); else rows.push({ y: it.y, it: [it] }); }
     const all = rows.map((r) => r.it.sort((a, b) => a.x - b.x || (a.s === '.' ? -1 : 0)).map((i) => i.s).join(' ')).join(' ');
     if (!month && p >= 17) { const m = all.match(/For\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.?\s*(20\d\d)\b/); if (m) month = bulYm(+m[2], BUL_MON[m[1].toLowerCase().slice(0, 3)]); }
     const pm = all.match(/-\s*([٠-٩]{1,3})\s*-/), printed = pm ? +pm[1].replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) : null;
     const L = rows.map((r) => { const latin = r.it.filter((i) => /[A-Za-z]/.test(i.s) || /^[\s\d.\-]+$/.test(i.s)); const txt = r.it.map((i) => i.s).join(' ');
-      const nameParts = r.it.filter((i) => /[A-Za-z]/.test(i.s)).map((i) => i.s), nums = bulNums(bulJoin(r.it.filter((i) => !/[A-Za-z]/.test(i.s))));
+      const nameParts = r.it.filter((i) => /[A-Za-z]/.test(i.s) && /^[\x20-\x7e]+$/.test(i.s)).map((i) => i.s), nums = bulNums(bulJoin(r.it.filter((i) => !/[A-Za-z]/.test(i.s))));
       return { p, printed, y: r.y, name: nameParts.join(' ').replace(/(?<=\b[A-Za-z]) (?=[A-Za-z]\b)/g, ''), txt, nums, x0: Math.min(...r.it.map((i) => i.x)), x1: Math.max(...r.it.map((i) => i.x + i.w)) }; });
     L.forEach((l, i) => { l.pi = i; lines.push(l); });
   }
@@ -4097,7 +4101,7 @@ function bulExtract(lines, els) {
     if (!els.some((e) => e[0] === name)) continue;
     let hit = null;
     for (const l of lines) {
-      if (l.p > 50 || l.p < 18 || !l.nums.length) continue;
+      if (l.p > 60 || l.p < 18 || !l.nums.length) continue;
       const segs = nameOf(l), cands = [bulNorm(segs.join(' ')), bulNorm(segs[segs.length - 1]), bulNorm(segs.concat(segs.down).join(' '))];
       if (cands.some((c) => c && re.test(c))) { l.full = segs.concat(segs.down).join(' '); hit = l; break; }
     }
@@ -4385,7 +4389,28 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.12-1646';
+const HASR_WEB_VER = '2026.12.27-1400';
+/* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
+async function appUpdate() {
+  const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
+  toast('بدوّر على تحديث…');
+  let html = null;
+  try { const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 30000); const r = await fetch(RAW + '?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal }); clearTimeout(to); if (r.ok) html = await r.text(); } catch (e) { /* مفيش اتصال أو الموقع مقفول */ }
+  const m = html && /const HASR_WEB_VER = '([^']+)'/.exec(html);
+  if (!m || html.length < 200000 || !html.includes('</html>')) {
+    if (location.protocol.startsWith('http') && !window.Android) { toast('هعمل تحديث للصفحة…'); setTimeout(() => location.reload(), 600); return; }
+    toast('مقدرتش أوصل لآخر إصدار — اتأكد من النت'); return;
+  }
+  const rv = m[1];
+  if (rv <= HASR_WEB_VER) { toast('أنت على آخر إصدار (' + HASR_WEB_VER + ')'); return; }
+  if (!(await askConfirm('في إصدار أحدث (' + rv + ') — إصدارك ' + HASR_WEB_VER + '. تحدّث دلوقتي؟', 'تحديث'))) return;
+  if (window.Android) { try { window.open(REL + '/tag/hasr-apk-latest', '_blank'); } catch (e) { location.href = REL + '/tag/hasr-apk-latest'; } toast('نزّل ملف الـ APK الجديد وثبّته فوق القديم'); return; }
+  if (location.protocol.startsWith('http')) { location.reload(); return; }
+  /* النسخة المكتبية: بنستبدل الصفحة بالنسخة الجديدة فوراً (وبرضه بتتحفظ تلقائي في الفتحة الجاية) */
+  document.documentElement.style.cssText = 'height:100%;overflow:hidden'; document.body.innerHTML = ''; document.body.style.cssText = 'margin:0;height:100%;overflow:hidden;background:#fff';
+  const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; fr.srcdoc = html; document.body.appendChild(fr);
+}
+
 function appVer() { return window.HASR_APK_VER ? `نسخة التطبيق: أندرويد ${window.HASR_APK_VER} · البرنامج ${HASR_WEB_VER}` : `نسخة البرنامج: ${HASR_WEB_VER}`; }
 
 /* ---------- شاشة البند بكل تفاصيله (بتفتح لما تدوس على البند) ---------- */
