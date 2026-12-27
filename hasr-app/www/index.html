@@ -3851,7 +3851,7 @@ function closeFacEd() { $('overlay7').hidden = true; facEd = null; document.body
 
 /* --- الأرقام القياسية (عامة لكل المشاريع) --- */
 function idxHTML() {
-  if (!idxDraft) { const I = frqIdx(); idxDraft = { els: JSON.parse(JSON.stringify(I.els)), v: JSON.parse(JSON.stringify(I.v)), extra: [], dirty: false, seed: !!I.seed }; }
+  if (!idxDraft) { const I = frqIdx(); idxDraft = { els: JSON.parse(JSON.stringify(I.els)), v: JSON.parse(JSON.stringify(I.v)), bl: JSON.parse(JSON.stringify(I.bl || {})), extra: [], dirty: false, seed: !!I.seed }; }
   const D = idxDraft, ro = !frqCanIdx();
   const months = [...new Set([...Object.values(D.v).flatMap((r) => Object.keys(r)), ...D.extra])].sort().reverse();
   return `<div class="frq-head"><div><h2>الأرقام القياسية</h2><p class="note">جدول واحد مشترك لكل المشاريع: قيمة كل عنصر في كل شهر. ${D.seed ? 'البيانات الحالية متجهزة من شيتات «الأرقام القياسية» في جاري 1 لـ 4 — دوس «حفظ الجدول» عشان تتثبت.' : ''}</p></div>
@@ -3894,10 +3894,10 @@ async function orderLabelFor(m) {
 }
 const allMonths = () => [...new Set(Object.values(frqIdx().v).flatMap((r) => Object.keys(r)))].sort();
 async function stmtLinesFrom(P, newO) {
-  /* newO (للمكمل): أمر الإسناد بيتحدد من شهر الأساس المكتوب في الملف نفسه؛ وإلا السعر القديم (مطابق لشريحة) ياخد أمره القديم، والجديد ياخد أمر المكمل */
+  /* newO (للمكمل): السعر المطابق لشريحة في المقايسة بياخد أقدم أمر ليه نفس السعر (السعر ماتغيرش = نفس الأمر)؛ وإلا بنستنتج الأمر من شهر الأساس في الملف، وإلا أمر المكمل */
   const lab = {}; if (newO) for (const x of P.lines) { const m = baseMonthOf(x); x._bm = m; if (m && !(m in lab)) lab[m] = await orderLabelFor(m); }
   let linked = 0; const lines = P.lines.map((x) => { let m = matchItem(x.t, x.n, x.d, x.H); if (newO && x.g === 'مستجد' && m && !m.sure) m = null; const it = m ? m.it : null; if (it) linked++;
-    let o; if (newO) { let k = -1; if (it && x.H != null) for (let j = 0; j < 7; j++) if (it.p[j] > 0 && Math.abs(it.p[j] - x.H) < 0.01) { k = j; break; } o = (x._bm && lab[x._bm]) || (k >= 0 ? it.l[k] : newO); } else o = orderFor(it, x.H);
+    let o; if (newO) { let k = -1; if (it && x.H != null) for (let j = 0; j < 7; j++) if (it.p[j] > 0 && Math.abs(it.p[j] - x.H) < 0.01) { k = j; break; } o = k >= 0 ? it.l[k] : ((x._bm && lab[x._bm]) || newO); } else o = orderFor(it, x.H);
     const L = { c: it ? it.c : null, t: x.t || (it && it.t) || '', n: x.n, d: x.d, u: it ? it.u : '', o, w: x.w, E: x.E, G: x.G, H: x.H, I: x.I, J: x.J, el: x.el, _keep: 1 }; if (x.g) L.g = x.g; if (m && !m.sure) L.lm = 1;
     if (newO && x.op) { const lb = frqOrd().dates[o] || null, eb = {}; x.op.forEach(([n, v]) => { const ms = allMonths().filter((mm) => { const iv = idxVal(n, mm); return iv != null && Math.abs(iv - v) < 0.06; }); const b = ms.includes(lb) ? lb : ms[0]; if (b && b !== lb) eb[n] = b; }); if (Object.keys(eb).length) L.eb = eb; }
     return L; });
@@ -3975,7 +3975,7 @@ async function importStmtFile(into, opt) {
 /* ===== رفع نشرة الأرقام القياسية لأسعار المنتجين (PDF) — قراءة من طبقة النص + شاشة مراجعة بصورة الصفحة ===== */
 const BUL_MAP = [
   /* [اسم العنصر في البرنامج, نمط إنجليزي (بعد التطبيع), مش أكيد؟] */
-  ['الرقم العام للمستهلكين', /^allitems/],
+  ['الرقم العام للمستهلكين', /$^never/],  /* مش موجود في نشرة أسعار المنتجين (ده رقم المستهلكين) */
   ['السولار', /^productionofmotorfuelgasoline/],
   ['السن والرمل والزلط', /^quarryingofstonesandandclay/],
   ['رمل', /^quarryingofstonesandandclay/],
@@ -4044,6 +4044,12 @@ function bulSolve(n) {
   return null;
 }
 /* لصق عناصر الصف (الخط الغامق بيتقسم حرف حرف) — فراغ جديد لما المسافة بين العنصرين كبيرة */
+/* أرقام الصف بمكانها (عشان نقدر نختار رقم بالكليك من الـ PDF) */
+function bulNumPos(its) {
+  const a = [...its].sort((p, q) => p.x - q.x || (p.s === '.' ? -1 : 0)), toks = []; let cur = null, end = null;
+  for (const i of a) { const str = i.s.trim() ? i.s.replace(/\s+/g, '') : ''; if (!str) continue; if (cur == null || (end != null && i.x - end > 6)) { cur = { s: '', x0: i.x, x1: i.x }; toks.push(cur); } cur.s += str; cur.x1 = Math.max(cur.x1, i.x + (i.w || 4)); end = Math.max(end == null ? -1e9 : end, i.x + (i.w || 4)); }
+  const out = []; toks.forEach((t) => { (t.s.match(/-?\d+\.\d/g) || []).forEach((m) => out.push({ v: +m, x0: t.x0, x1: t.x1 })); }); return out;
+}
 const bulJoin = (its) => { const a = [...its].sort((p, q) => p.x - q.x || (p.s === '.' ? -1 : 0)); let o = '', end = null; for (const i of a) { if (end != null && i.x - end > 6) o += ' '; o += i.s.trim() ? i.s.replace(/\s+/g, '') : ''; end = Math.max(end == null ? -1e9 : end, i.x + (i.w || 4)); } return o; };
 async function bulReadPdf(pdf, onProg) {
   const lines = []; let month = null;
@@ -4059,13 +4065,14 @@ async function bulReadPdf(pdf, onProg) {
     if (!month && p >= 17) { const m = all.match(/For\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.?\s*(20\d\d)\b/); if (m) month = bulYm(+m[2], BUL_MON[m[1].toLowerCase().slice(0, 3)]); }
     const pm = all.match(/-\s*([٠-٩]{1,3})\s*-/), printed = pm ? +pm[1].replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) : null;
     const L = rows.map((r) => { const latin = r.it.filter((i) => /[A-Za-z]/.test(i.s) || /^[\s\d.\-]+$/.test(i.s)); const txt = r.it.map((i) => i.s).join(' ');
-      const nameParts = r.it.filter((i) => /[A-Za-z]/.test(i.s) && /^[\x20-\x7e]+$/.test(i.s)).map((i) => i.s), nums = bulNums(bulJoin(r.it.filter((i) => !/[A-Za-z]/.test(i.s))));
-      return { p, printed, y: r.y, name: nameParts.join(' ').replace(/(?<=\b[A-Za-z]) (?=[A-Za-z]\b)/g, ''), txt, nums, x0: Math.min(...r.it.map((i) => i.x)), x1: Math.max(...r.it.map((i) => i.x + i.w)) }; });
+      const nameParts = r.it.filter((i) => /[A-Za-z]/.test(i.s) && /^[\x20-\x7e]+$/.test(i.s)).map((i) => i.s), npos = bulNumPos(r.it.filter((i) => !/[A-Za-z]/.test(i.s))), nums = bulNums(bulJoin(r.it.filter((i) => !/[A-Za-z]/.test(i.s))));
+      return { p, printed, y: r.y, npos, vw: vp.width, vh: vp.height, name: nameParts.join(' ').replace(/(?<=\b[A-Za-z]) (?=[A-Za-z]\b)/g, ''), txt, nums, x0: Math.min(...r.it.map((i) => i.x)), x1: Math.max(...r.it.map((i) => i.x + i.w)) }; });
     L.forEach((l, i) => { l.pi = i; lines.push(l); });
   }
   return { lines, month };
 }
-function bulExtract(lines, els) {
+function bulExtract(lines, els, learn) {
+  learn = learn || {};
   const out = [], byPage = {};
   lines.forEach((l) => (byPage[l.p] = byPage[l.p] || []).push(l));
   /* اسم الصف الكامل: سطر الأرقام + أسطر الاسم اللي فوقه (الاسم بيتقسم على سطرين) */
@@ -4099,23 +4106,93 @@ function bulExtract(lines, els) {
   };
   for (const [name, re, unsure] of BUL_MAP) {
     if (!els.some((e) => e[0] === name)) continue;
-    let hit = null;
-    for (const l of lines) {
-      if (l.p > 60 || l.p < 18 || !l.nums.length) continue;
-      const segs = nameOf(l), cands = [bulNorm(segs.join(' ')), bulNorm(segs[segs.length - 1]), bulNorm(segs.concat(segs.down).join(' '))];
-      if (cands.some((c) => c && re.test(c))) { l.full = segs.concat(segs.down).join(' '); hit = l; break; }
+    let hit = null; const lw = learn[name] || [];
+    for (const mode of lw.length ? ['learn', 're'] : ['re']) {
+      for (const l of lines) {
+        if (l.p > 60 || l.p < 18 || !l.nums.length) continue;
+        const segs = nameOf(l), cands = [bulNorm(segs.join(' ')), bulNorm(segs[segs.length - 1]), bulNorm(segs.concat(segs.down).join(' '))];
+        if (mode === 'learn' ? cands.some((c) => c && lw.includes(c)) : cands.some((c) => c && re.test(c))) { l.full = segs.concat(segs.down).join(' '); hit = l; break; }
+      }
+      if (hit) { if (mode === 'learn') hit.learned = true; break; }
     }
     if (!hit) { out.push({ name, unsure, miss: true }); continue; }
     const raw = numsOf(hit), s = bulSolve(raw);
-    out.push({ name, unsure, p: hit.p, printed: hit.printed, y: hit.y, rowName: hit.full || '(اسم الصف على سطرين)', raw, s });
+    out.push({ name, unsure: unsure && !hit.learned, line: hit, p: hit.p, printed: hit.printed, y: hit.y, rowName: hit.full || '(اسم الصف على سطرين)', raw, s });
   }
+  out.ctx = { byPage, nameOf, numsOf, key: (l) => { const sg = nameOf(l); return bulNorm(sg.concat(sg.down).join(' ')); }, full: (l) => { const sg = nameOf(l); return sg.concat(sg.down).join(' '); } };
   return out;
 }
 function bulCss() {
   if (document.getElementById('bulCss')) return;
   const st = document.createElement('style'); st.id = 'bulCss';
   st.textContent = `.bul-ov{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:stretch;justify-content:center}.bul{background:var(--bg,#fff);width:min(1500px,98vw);margin:1.2vh auto;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;direction:rtl}.bul-h{padding:10px 14px;border-bottom:1px solid var(--line,#d8dee8);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bul-h h3{margin:0;font-size:16px}.bul-b{flex:1;display:grid;grid-template-columns:minmax(560px,1.25fr) minmax(340px,1fr);min-height:0}.bul-l{overflow:auto;border-left:1px solid var(--line,#d8dee8)}.bul-r{overflow:auto;background:#eef1f5;padding:8px;text-align:center}.bul-l table{width:100%;border-collapse:collapse;font-size:12.5px}.bul-l th,.bul-l td{border-bottom:1px solid var(--line,#e3e8ef);padding:5px 6px;text-align:right;vertical-align:middle}.bul-l th{position:sticky;top:0;background:var(--surface-2,#f3f5f8);z-index:1}.bul-l tr.sel{background:#fff8d6}.bul-l tr.bad td:nth-child(6){color:#b42318;font-weight:700}.bul-l tr.ok td:nth-child(6){color:#157347}.bul-l tr.uns td:nth-child(6){color:#b26a00;font-weight:700}.bul-l input{width:78px;text-align:center}.bul-r canvas{max-width:100%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.25)}.bul-wrap{position:relative;display:inline-block}.bul-hl{position:absolute;left:0;right:0;background:rgba(255,200,0,.35);outline:2px solid #e0a800;pointer-events:none}.bul-f{padding:10px 14px;border-top:1px solid var(--line,#d8dee8);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bul .num{direction:ltr;text-align:center}`;
+  st.textContent += `.bv-bar{position:sticky;top:0;z-index:6;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px;background:#111827;color:#fff;direction:rtl}.bv-sep{width:1px;height:18px;background:#555;margin:0 4px}.bv-hint{font-size:11px;opacity:.75;margin-inline-start:auto}.bv-c{width:22px;height:22px;border-radius:50%;border:2px solid #fff;padding:0;cursor:pointer}.bv-c.on{outline:3px solid #60a5fa}.bv-pg{padding:8px 0}.bv-p{position:relative;margin:0 auto 10px;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.35)}.bv-p canvas{width:100%;height:100%;display:block}.bv-ov{position:absolute;inset:0}.bv-n{position:absolute;cursor:pointer;z-index:2}.bv-n:hover{background:rgba(37,99,235,.28);outline:1px solid #2563eb}.bv-m{position:absolute;pointer-events:none;mix-blend-mode:multiply;opacity:.6}.bv-m.band{background:rgba(255,200,0,.3);outline:2px solid #e0a800;opacity:1;mix-blend-mode:normal}`;
   document.head.appendChild(st);
+}
+/* اللي المستخدم اختاره قبل كده (الصف الصح لكل عنصر) — بيتحفظ في جدول الأرقام وعلى الجهاز */
+function bulLearnAll(D) {
+  const out = {}, add = (m) => Object.entries(m || {}).forEach(([k, a]) => { const t = (out[k] = out[k] || []); (a || []).forEach((x) => { if (!t.includes(x)) t.push(x); }); });
+  D.bl = D.bl || {}; add(D.bl); try { add(lsGet('hasr-bul-learn', {})); } catch (e) { /* مفيش */ } return out;
+}
+/* تسليم ملف للمستخدم (تنزيل / مشاركة على الموبايل) */
+async function saveOut(blob, name) {
+  const CP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor.Plugins : null;
+  if (CP && CP.Filesystem) {
+    try { const u8 = new Uint8Array(await blob.arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      const w = await CP.Filesystem.writeFile({ path: name, data: btoa(bin), directory: 'CACHE' }); if (CP.Share) await CP.Share.share({ title: name, url: w.uri, dialogTitle: 'افتح أو ابعت الملف' }); toast('الملف جاهز ✓'); } catch (e) { toast('تعذر حفظ الملف على الموبايل'); }
+    return;
+  }
+  let dl = null; try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (dl) { try { await dl.save({ filename: name, data: blob }); toast('اتحفظ الملف ✓'); } catch (e) { toast(e && e.code === 'declined' ? 'اتلغى التنزيل' : 'تعذر تنزيل الملف هنا'); } return; }
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); toast('اتنزل الملف ✓');
+}
+/* بناء ملف PDF بسيط من صور JPEG (صفحة لكل صورة) */
+function bulPdfBuild(pages) {
+  const enc = new TextEncoder(), parts = [], xr = []; let off = 0;
+  const put = (u) => { parts.push(u); off += u.length; }, txt = (t) => put(enc.encode(t)), obj = (id, f) => { xr[id] = off; txt(id + ' 0 obj\n'); f(); txt('\nendobj\n'); };
+  const N = pages.length; txt('%PDF-1.4\n');
+  obj(1, () => txt('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => txt('<< /Type /Pages /Count ' + N + ' /Kids [' + pages.map((_, i) => (3 + i * 3) + ' 0 R').join(' ') + '] >>'));
+  pages.forEach((g, i) => { const pid = 3 + i * 3, cid = pid + 1, iid = pid + 2, w = g.pw.toFixed(2), h = g.ph.toFixed(2), c = `q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q`;
+    obj(pid, () => txt(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`));
+    obj(cid, () => txt(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`));
+    obj(iid, () => { txt(`<< /Type /XObject /Subtype /Image /Width ${g.w} /Height ${g.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${g.jpg.length} >>\nstream\n`); put(g.jpg); txt('\nendstream'); }); });
+  const x0 = off, tot = 3 + N * 3; txt(`xref\n0 ${tot}\n0000000000 65535 f \n`); for (let i = 1; i < tot; i++) txt(String(xr[i]).padStart(10, '0') + ' 00000 n \n');
+  txt(`trailer\n<< /Size ${tot} /Root 1 0 R >>\nstartxref\n${x0}\n%%EOF`);
+  const out = new Uint8Array(off); let p = 0; parts.forEach((u) => { out.set(u, p); p += u.length; }); return out;
+}
+/* عارض النشرة كاملة: تكبير بعجلة الماوس، سحب، اختيار رقم بالكليك، وتلوين */
+async function bulViewer(host, pdf, lines, H) {
+  const st = { z: 1 }, byP = {}; lines.forEach((l) => { if (l.npos && l.npos.length && l.nums.length) (byP[l.p] = byP[l.p] || []).push(l); });
+  host.innerHTML = '<div class="bv-bar"></div><div class="bv-pg"></div>'; const bar = host.querySelector('.bv-bar'), wrap = host.querySelector('.bv-pg');
+  bar.innerHTML = '<button type="button" class="small" data-z="out">－</button><b data-z="lbl" style="min-width:46px">100%</b><button type="button" class="small" data-z="in">＋</button><button type="button" class="small" data-z="fit">ملاءمة</button><span class="bv-sep"></span><span style="font-size:12px">لون الاختيار:</span>'
+    + Object.entries(H.colors).map(([k, c]) => `<button type="button" class="bv-c" data-c="${k}" style="background:${c}" title="${k}"></button>`).join('') + '<span class="bv-hint">عجلة الماوس = تكبير · اسحب = تحريك · دوس على أي رقم عشان تختاره</span>';
+  const fit = () => Math.max(220, host.clientWidth - 24), dims = [], divs = [], done = [];
+  for (let p = 1; p <= pdf.numPages; p++) { const pg = await pdf.getPage(p), vp = pg.getViewport({ scale: 1 }); dims[p] = { w: vp.width, h: vp.height }; const d = document.createElement('div'); d.className = 'bv-p'; d.dataset.p = p; wrap.appendChild(d); divs[p] = d; }
+  const size = () => { for (let p = 1; p <= pdf.numPages; p++) { const w = fit() * st.z; divs[p].style.width = w + 'px'; divs[p].style.height = (w * dims[p].h / dims[p].w) + 'px'; } bar.querySelector('[data-z=lbl]').textContent = Math.round(st.z * 100) + '%'; };
+  const marks = () => { for (let p = 1; p <= pdf.numPages; p++) if (done[p]) paintMarks(p); };
+  const paintMarks = (p) => { const ov = divs[p].querySelector('.bv-ov'); if (!ov) return; ov.querySelectorAll('.bv-m').forEach((x) => x.remove()); const d = dims[p];
+    H.marks(p).forEach((m) => { const e = document.createElement('div'); e.className = 'bv-m' + (m.band ? ' band' : ''); if (m.band) { e.style.cssText = `left:0;right:0;top:${(d.h - m.y - 9) / d.h * 100}%;height:${13 / d.h * 100}%`; } else { e.style.cssText = `left:${(m.x0 - 2) / d.w * 100}%;width:${(m.x1 - m.x0 + 4) / d.w * 100}%;top:${(d.h - m.y - 9) / d.h * 100}%;height:${13 / d.h * 100}%;background:${m.color}`; if (m.sel) e.style.outline = '2px solid #111'; } ov.appendChild(e); }); };
+  const renderP = async (p) => {
+    if (done[p]) return; done[p] = 1; const pg = await pdf.getPage(p), sc = Math.min(4, Math.max(1.5, fit() * st.z / dims[p].w * 1.6)), vp = pg.getViewport({ scale: sc });
+    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    if (!done[p]) return; const d = divs[p]; d.innerHTML = ''; d.appendChild(cv); const ov = document.createElement('div'); ov.className = 'bv-ov'; d.appendChild(ov); const dm = dims[p];
+    (byP[p] || []).forEach((l, li) => l.npos.forEach((q, j) => { const e = document.createElement('div'); e.className = 'bv-n'; e.dataset.l = li; e.dataset.j = j; e.dataset.p = p; e.title = q.v; e.style.cssText = `left:${(q.x0 - 1) / dm.w * 100}%;width:${(q.x1 - q.x0 + 2) / dm.w * 100}%;top:${(dm.h - l.y - 9) / dm.h * 100}%;height:${13 / dm.h * 100}%`; ov.appendChild(e); }));
+    paintMarks(p);
+  };
+  const clean = (p) => { done[p] = 0; divs[p].innerHTML = ''; };
+  const io = new IntersectionObserver((es) => es.forEach((e) => { const p = +e.target.dataset.p; if (e.isIntersecting) renderP(p); else if (done[p]) clean(p); }), { root: host, rootMargin: '700px 0px' }); divs.forEach((d) => d && io.observe(d));
+  let tmr = null; const redo = () => { clearTimeout(tmr); tmr = setTimeout(() => { for (let p = 1; p <= pdf.numPages; p++) if (done[p]) { clean(p); io.unobserve(divs[p]); io.observe(divs[p]); } }, 350); };
+  const setZ = (nz, ev) => { const old = st.z; st.z = Math.max(0.5, Math.min(6, nz)); const rc = host.getBoundingClientRect(), cx = ev ? ev.clientX - rc.left : host.clientWidth / 2, cy = ev ? ev.clientY - rc.top : host.clientHeight / 2, px = cx + host.scrollLeft, py = cy + host.scrollTop, f = st.z / old; size(); host.scrollLeft = px * f - cx; host.scrollTop = py * f - cy; redo(); };
+  size();
+  bar.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.c) { H.setColor(b.dataset.c); bar.querySelectorAll('.bv-c').forEach((x) => x.classList.toggle('on', x === b)); return; } const a = b.dataset.z; if (a === 'in') setZ(st.z * 1.25); else if (a === 'out') setZ(st.z / 1.25); else if (a === 'fit') setZ(1); });
+  bar.querySelector('[data-c=' + H.getColor() + ']').classList.add('on');
+  host.onwheel = (e) => { e.preventDefault(); setZ(st.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e); };
+  let dr = null, moved = false; host.onmousedown = (e) => { if (e.button === 0 && !e.target.closest('.bv-bar')) { dr = { x: e.clientX, y: e.clientY, l: host.scrollLeft, t: host.scrollTop }; moved = false; } };
+  window.addEventListener('mousemove', (e) => { if (!dr) return; if (Math.abs(e.clientX - dr.x) + Math.abs(e.clientY - dr.y) > 4) { moved = true; host.style.cursor = 'grabbing'; } if (moved) { host.scrollLeft = dr.l - (e.clientX - dr.x); host.scrollTop = dr.t - (e.clientY - dr.y); } });
+  window.addEventListener('mouseup', () => { dr = null; host.style.cursor = ''; });
+  wrap.addEventListener('click', (e) => { if (moved) { moved = false; return; } const n = e.target.closest('.bv-n'); if (!n) return; const l = byP[+n.dataset.p][+n.dataset.l]; H.onPick(l, +n.dataset.j); });
+  return { marks, goto: (p, y) => { const d = divs[p]; if (!d) return; const top = d.offsetTop + (dims[p].h - y) / dims[p].h * d.offsetHeight; host.scrollTo({ top: Math.max(0, top - host.clientHeight / 3), behavior: 'auto' }); renderP(p).then(() => paintMarks(p)); } };
 }
 async function bulletinUpload() {
   if (!idxDraft) return;
@@ -4131,45 +4208,59 @@ async function bulletinUpload() {
     R = await bulReadPdf(pdf, (p, n) => { const e = ov.querySelector('#bulP'); if (e) e.textContent = Math.round(p / n * 100) + '%'; });
   } catch (e) { ov.remove(); toast('تعذر قراية الملف: ' + (e && e.message || e)); return; }
   if (!R.month) { ov.remove(); toast('مالقيتش شهر النشرة (For Nov. 2021) في الصفحات — تأكد إنها نشرة أسعار المنتجين'); return; }
-  const D = idxDraft, rows = bulExtract(R.lines, D.els), M = R.month, M1 = bulPrev(M, -1), M12 = bulPrev(M, -12);
-  rows.forEach((r) => { r.val = r.s ? r.s.nov : null; r.o1 = r.s ? r.s.oct : null; r.o12 = r.s ? r.s.py : null; r.edit = false; });
-  const st = (r) => (r.miss ? ['miss', 'مش لاقيه في النشرة'] : !r.s ? ['bad', 'راجع — الأرقام مش متسقة'] : r.edit ? ['uns', 'اتعدل يدوي'] : r.unsure ? ['uns', 'اتطابق بالاسم — اتأكد من الصفحة'] : r.s.how !== 'عادي' ? ['uns', r.s.how + ' — راجع'] : ['ok', 'سليم ✓']);
+  const D = idxDraft, learn = bulLearnAll(D), rows = bulExtract(R.lines, D.els, learn), ctx = rows.ctx, M = R.month, M1 = bulPrev(M, -1), M12 = bulPrev(M, -12);
+  const COLORS = { yellow: '#ffe600', green: '#35d07f', orange: '#ff9f1c', red: '#ff5d5d' };
+  rows.forEach((r) => { r.val = r.s ? r.s.nov : null; r.o1 = r.s ? r.s.oct : null; r.o12 = r.s ? r.s.py : null; r.edit = false; r.autoKey = r.line ? ctx.key(r.line) : null;
+    r.vi = r.line && r.s && r.raw === r.line.nums ? r.raw.indexOf(r.s.nov) : null; if (r.vi != null && r.vi < 0) r.vi = null; r.color = r.s && !r.unsure && r.s.how === 'عادي' ? 'green' : 'orange'; });
+  const st = (r) => (r.miss && !r.edit ? ['miss', 'مش لاقيه في النشرة — اختار الرقم من الـ PDF'] : !r.s && !r.edit ? ['bad', 'راجع — الأرقام مش متسقة'] : r.edit ? ['uns', 'اتحدد يدوي'] : r.unsure ? ['uns', 'اتطابق بالاسم — اتأكد من الصفحة'] : r.s.how !== 'عادي' ? ['uns', r.s.how + ' — راجع'] : ['ok', 'سليم ✓']);
   const old = (r) => (D.v[r.name] || {})[M];
-  let cur = -1;
-  const draw = () => {
+  let cur = -1, pick = 'yellow', V = null;
+  const skel = () => { ov.querySelector('.bul').innerHTML = `<div class="bul-h"><h3>مراجعة نشرة الأرقام القياسية — شهر ${ymLabel(M)}</h3><span class="note" id="bulSum"></span><button type="button" id="bulX" style="margin-inline-start:auto">إغلاق</button></div>
+    <div class="bul-b"><div class="bul-l" id="bulL"></div><div class="bul-r" id="bulR" style="padding:0"></div></div>
+    <div class="bul-f"><span class="note">بيتضاف شهر ${ymLabel(M)} بس، وللعناصر المستخدمة في المقايسة بس</span><button type="button" class="primary" id="bulOk" style="margin-inline-start:auto">اعتماد وإضافة للجدول</button><button type="button" id="bulSave" title="ملف PDF فيه الصفحات اللي اخترت منها ومعلّمة بالألوان">💾 حفظ PDF ملوّن</button><span class="note">الإضافة على المسودة بس — بعدها دوس «حفظ الجدول»</span></div>`;
+    ov.querySelector('#bulX').onclick = () => ov.remove(); ov.querySelector('#bulOk').onclick = apply; ov.querySelector('#bulSave').onclick = saveColored; };
+  const drawTable = () => {
     const nOk = rows.filter((r) => st(r)[0] === 'ok').length;
-    ov.querySelector('.bul').innerHTML = `<div class="bul-h"><h3>مراجعة نشرة الأرقام القياسية — شهر ${ymLabel(M)}</h3><span class="note">${esc(f.name)} · ${pdf.numPages} صفحة · سليم ${nOk} من ${rows.length}</span><button type="button" id="bulX" style="margin-inline-start:auto">إغلاق</button></div>
-    <div class="bul-b"><div class="bul-l"><table><thead><tr><th>العنصر في البرنامج</th><th>الصف في النشرة</th><th>الصفحة</th><th>${ymLabel(M)}</th><th>الموجود</th><th>الحالة</th></tr></thead><tbody>${rows.map((r, i) => { const s = st(r), o = old(r); return `<tr data-bi="${i}" class="${s[0]} ${i === cur ? 'sel' : ''}"><td>${esc(r.name)}</td><td dir="ltr" style="text-align:left">${esc(r.rowName || '—')}</td><td class="num">${r.p ? `PDF ${r.p}${r.printed ? ` (مطبوعة ${r.printed})` : ''}` : '—'}</td><td><input type="text" inputmode="decimal" data-bv="${i}" value="${r.val == null ? '' : r.val}"></td><td class="num">${o == null ? '—' : o}${o != null && r.val != null && Math.abs(o - r.val) > 0.0001 ? ' ⚠' : ''}</td><td>${s[1]}</td></tr>`; }).join('')}</tbody></table></div>
-    <div class="bul-r" id="bulR">${cur < 0 ? '<p class="note" style="margin-top:40px">دوس على أي صف عشان تشوف صفحته من النشرة والصف متعلّم بالأصفر.</p>' : ''}</div></div>
-    <div class="bul-f"><span class="note">بيتضاف شهر ${ymLabel(M)} بس، وللعناصر المستخدمة في المقايسة بس</span><button type="button" class="primary" id="bulOk" style="margin-inline-start:auto">اعتماد وإضافة للجدول</button><span class="note">الإضافة على المسودة بس — بعدها دوس «حفظ الجدول»</span></div>`;
-    ov.querySelector('#bulX').onclick = () => ov.remove();
-    ov.querySelectorAll('input[data-bv]').forEach((inp) => { inp.onclick = (e) => e.stopPropagation(); inp.onchange = () => { const r = rows[+inp.dataset.bv], v = pn(inp.value); r.val = v == null ? null : v; r.edit = true; draw(); }; });
-    ov.querySelectorAll('tr[data-bi]').forEach((tr) => { tr.onclick = () => { cur = +tr.dataset.bi; ov.querySelectorAll('tr[data-bi]').forEach((x) => x.classList.toggle('sel', x === tr)); show(rows[cur]); }; });
-    ov.querySelector('#bulOk').onclick = apply;
-    if (cur >= 0) show(rows[cur]);
+    ov.querySelector('#bulSum').textContent = `${f.name} · ${pdf.numPages} صفحة · سليم ${nOk} من ${rows.length}`;
+    const L = ov.querySelector('#bulL'), sc = L.scrollTop;
+    L.innerHTML = `<table><thead><tr><th>العنصر في البرنامج</th><th>الصف في النشرة</th><th>الصفحة</th><th>${ymLabel(M)}</th><th>الموجود</th><th>الحالة</th></tr></thead><tbody>${rows.map((r, i) => { const s = st(r), o = old(r); return `<tr data-bi="${i}" class="${s[0]} ${i === cur ? 'sel' : ''}"><td>${esc(r.name)}</td><td dir="ltr" style="text-align:left">${esc(r.rowName || '—')}</td><td class="num">${r.p ? `PDF ${r.p}${r.printed ? ` (مطبوعة ${r.printed})` : ''}` : '—'}</td><td><input type="text" inputmode="decimal" data-bv="${i}" value="${r.val == null ? '' : r.val}"></td><td class="num">${o == null ? '—' : o}${o != null && r.val != null && Math.abs(o - r.val) > 0.0001 ? ' ⚠' : ''}</td><td>${s[1]}</td></tr>`; }).join('')}</tbody></table>`;
+    L.scrollTop = sc;
+    L.querySelectorAll('input[data-bv]').forEach((inp) => { inp.onclick = (e) => e.stopPropagation(); inp.onchange = () => { const r = rows[+inp.dataset.bv], v = pn(inp.value); r.val = v == null ? null : v; r.edit = true; drawTable(); V && V.marks(); }; });
+    L.querySelectorAll('tr[data-bi]').forEach((tr) => { tr.onclick = () => { cur = +tr.dataset.bi; L.querySelectorAll('tr[data-bi]').forEach((x) => x.classList.toggle('sel', x === tr)); const r = rows[cur]; V && V.marks(); if (r.p) V && V.goto(r.p, r.y); else toast('العنصر ده مالقيتوش — دوس على الرقم الصح في الـ PDF'); }; });
   };
-  const show = async (r) => {
-    const box = ov.querySelector('#bulR'); if (!box) return;
-    if (!r.p) { box.innerHTML = '<p class="note" style="margin-top:40px">العنصر ده مالقيتوش في النشرة — اكتب القيمة يدوي لو عندك.</p>'; return; }
-    box.innerHTML = '<p class="note">بتتحمل صفحة ' + r.p + '…</p>';
-    const pg = await pdf.getPage(r.p), vp0 = pg.getViewport({ scale: 1 }), sc = Math.min(2.4, Math.max(1, (box.clientWidth - 20) / vp0.width * 1.6)), vp = pg.getViewport({ scale: sc });
-    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-    const dispW = Math.min(box.clientWidth - 20, vp.width); cv.style.width = dispW + 'px';
-    const wrap = document.createElement('div'); wrap.className = 'bul-wrap'; wrap.appendChild(cv);
-    const k = dispW / vp0.width, hl = document.createElement('div'); hl.className = 'bul-hl'; hl.style.top = ((vp0.height - r.y) * k - 14) + 'px'; hl.style.height = '26px'; wrap.appendChild(hl);
-    box.innerHTML = `<div class="note" style="margin-bottom:6px">صفحة PDF ${r.p}${r.printed ? ' — مطبوعة ' + r.printed : ''} · الأرقام اللي اتقرت: <b dir="ltr">${r.raw.join(' | ')}</b></div>`; box.appendChild(wrap);
-    hl.scrollIntoView({ block: 'center' });
+  const learnAdd = (name, key) => { if (!key) return; const a = (D.bl[name] = D.bl[name] || []); if (!a.includes(key)) { a.push(key); D.dirty = true; } const m = lsGet('hasr-bul-learn', {}) || {}; (m[name] = m[name] || []); if (!m[name].includes(key)) m[name].push(key); lsSet('hasr-bul-learn', m); };
+  const onPick = (line, j) => {
+    if (cur < 0) { toast('اختار الصف من الجدول الأول (على اليمين)، وبعدين دوس على الرقم'); return; }
+    const r = rows[cur], np = line.npos[j]; if (!np) return;
+    r.val = np.v; r.edit = true; r.line = line; r.vi = j; r.p = line.p; r.printed = line.printed; r.y = line.y; r.raw = line.nums; r.rowName = ctx.full(line); r.miss = false; r.color = pick;
+    const key = ctx.key(line); if (key && key !== r.autoKey) { learnAdd(r.name, key); r.learnedNow = true; }
+    drawTable(); V && V.marks(); toast(`اتحدد ${np.v} للعنصر «${r.name}»${r.learnedNow ? ' — وهفتكر الصف ده المرة الجاية' : ''}`);
+  };
+  const marksFor = (p) => { const out = []; rows.forEach((r, i) => { if (!r.line || r.line.p !== p) return; const q = r.vi != null ? r.line.npos[r.vi] : null; if (q) out.push({ x0: q.x0, x1: q.x1, y: r.line.y, color: COLORS[r.color] || COLORS.yellow, sel: i === cur }); if (i === cur) out.push({ band: 1, y: r.line.y }); }); return out; };
+  const saveColored = async () => {
+    const byP = {}; rows.forEach((r) => { if (r.line && (r.vi != null || r.edit)) (byP[r.line.p] = byP[r.line.p] || []).push(r); });
+    const ps = Object.keys(byP).map(Number).sort((a, b) => a - b); if (!ps.length) { toast('مفيش أرقام متعلّمة لسه'); return; }
+    toast('بجهّز ملف الـ PDF الملوّن…'); const pages = [];
+    for (const p of ps) {
+      const pg = await pdf.getPage(p), vp0 = pg.getViewport({ scale: 1 }), sc = 2, vp = pg.getViewport({ scale: sc }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      const cx = cv.getContext('2d'); await pg.render({ canvasContext: cx, viewport: vp }).promise;
+      byP[p].forEach((r) => { const q = r.vi != null ? r.line.npos[r.vi] : null, y = (vp0.height - r.line.y) * sc; cx.globalCompositeOperation = 'multiply'; cx.fillStyle = COLORS[r.color] || COLORS.yellow;
+        if (q) cx.fillRect((q.x0 - 2) * sc, y - 9 * sc, (q.x1 - q.x0 + 4) * sc, 13 * sc); else { cx.globalAlpha = 0.45; cx.fillRect(0, y - 9 * sc, vp.width, 13 * sc); cx.globalAlpha = 1; } cx.globalCompositeOperation = 'source-over'; });
+      const jpg = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.9)); pages.push({ jpg: new Uint8Array(await jpg.arrayBuffer()), w: vp.width, h: vp.height, pw: vp0.width, ph: vp0.height });
+    }
+    await saveOut(new Blob([bulPdfBuild(pages)], { type: 'application/pdf' }), `نشرة الأرقام القياسية ${ymLabel(M)} - ملوّنة.pdf`);
   };
   const apply = () => {
     const withVal = rows.filter((r) => r.val != null); if (!withVal.length) { toast('مفيش قيم تتضاف'); return; }
     const bad = rows.filter((r) => st(r)[0] === 'bad' || st(r)[0] === 'miss').length;
     askConfirm(`هيتضاف ${withVal.length} عنصر لشهر ${ymLabel(M)}${bad ? ` (و${bad} عنصر محتاج مراجعة وفاضي)` : ''}. نكمل؟`, 'إضافة للجدول').then((y) => {
-      if (!y) return; const ex = false; let n = 0;
-      withVal.forEach((r) => { const v = D.v[r.name] || (D.v[r.name] = {}); v[M] = r.val; n++; if (ex && r.s && !r.edit) { if (r.o1 != null && v[M1] == null) { v[M1] = r.o1; n++; } if (r.o12 != null && v[M12] == null) { v[M12] = r.o12; n++; } } });
+      if (!y) return; let n = 0;
+      withVal.forEach((r) => { const v = D.v[r.name] || (D.v[r.name] = {}); v[M] = r.val; n++; });
       D.dirty = true; D.hl = M; ov.remove(); renderFrq(); toast(`اتضاف ${n} قيمة — راجع الجدول ودوس «حفظ الجدول»`);
     });
   };
-  draw();
+  skel(); drawTable();
+  V = await bulViewer(ov.querySelector('#bulR'), pdf, R.lines, { marks: marksFor, onPick, colors: COLORS, setColor: (c) => { pick = c; if (cur >= 0 && rows[cur].line) { rows[cur].color = c; V && V.marks(); } }, getColor: () => pick });
 }
 
 async function importIdxFile() {
@@ -4211,7 +4302,7 @@ function frqClick(ev) {
   else if (act === 'saveFacSeed' && !frqCanFac()) toast('مفيش صلاحية تعديل المعاملات');
   else if ((act === 'saveIdx' || act === 'addMonth' || act === 'addEl' || act === 'impIdx' || act === 'saveOrd') && !frqCanIdx()) toast('مفيش صلاحية تعديل الأرقام القياسية والأشهر');
   else if (act === 'saveFacSeed') frqSave(frqFac()).then(() => { toast('اتحفظت معاملات المشروع ✓'); renderFrq(); }).catch(() => toast('تعذر الحفظ'));
-  else if (act === 'saveIdx') { const D = idxDraft; const doc = { code: 'FRQ-IDX', frq: 'idx', els: D.els, v: D.v }; frqSave(doc).then(() => { idxDraft = null; renderFrq(); toast('اتحفظ جدول الأرقام القياسية ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية مش مفعّلة على السيرفر')); }
+  else if (act === 'saveIdx') { const D = idxDraft; const doc = { code: 'FRQ-IDX', frq: 'idx', els: D.els, v: D.v, bl: D.bl || {} }; frqSave(doc).then(() => { idxDraft = null; renderFrq(); toast('اتحفظ جدول الأرقام القياسية ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية مش مفعّلة على السيرفر')); }
   else if (act === 'impIdx') importIdxFile();
   else if (act === 'impBul') bulletinUpload();
   else if (act === 'addMonth') { const m = mpVal($('tabFrq').querySelector('[data-mp=idxnew]')); if (!m) { toast('اختار الشهر والسنة'); return; } const has = Object.values(idxDraft.v).some((r) => r[m] != null) || idxDraft.extra.includes(m); if (!has) idxDraft.extra.push(m); idxDraft.hl = m; idxDraft.dirty = true; renderFrq(); toast(has ? ymLabel(m) + ' موجود بالفعل' : 'اتضاف ' + ymLabel(m) + ' — اكتب القيم ودوس حفظ'); const c = $('tabFrq').querySelector('.idx-tbl th.hl'); if (c) c.scrollIntoView({ block: 'nearest', inline: 'center' }); }
@@ -4389,7 +4480,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.27-1400';
+const HASR_WEB_VER = '2026.12.27-1450';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
