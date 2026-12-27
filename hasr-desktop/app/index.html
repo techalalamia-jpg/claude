@@ -3649,13 +3649,15 @@ function frqLeave(next) {
   if (!dirty) { next(); return; }
   askConfirm('فيه تعديلات ما اتحفظتش — تخرج من غير حفظ؟', 'خروج من غير حفظ').then((y) => { if (y) { frqDirty = false; idxDraft = ordDraft = null; next(); } });
 }
-function frqGo(v, code) { frqLeave(() => { frqView = v; frqCode = code || null; if (v === 'stmt') { const d = frqGetStmt(code); frqDraft = d ? JSON.parse(JSON.stringify(d)) : null; frqDirty = false; frqOpen.clear(); } if (v !== 'idx') idxDraft = null; if (v !== 'ord') ordDraft = null; renderFrq(); window.scrollTo(0, 0); }); }
+let frqHist = [], frqHi = -1, frqNavBusy = false;
+function frqNavTo(d) { const j = frqHi + d; if (j < 0 || j >= frqHist.length) return; frqHi = j; frqNavBusy = true; const [v, c] = frqHist[j]; frqGo(v, c); }
+function frqGo(v, code) { if (!frqNavBusy) { const last = frqHist[frqHi]; if (!last || last[0] !== v || last[1] !== (code || null)) { frqHist = frqHist.slice(0, frqHi + 1); frqHist.push([v, code || null]); frqHi = frqHist.length - 1; } } frqNavBusy = false; frqLeave(() => { frqView = v; frqCode = code || null; if (v === 'stmt') { const d = frqGetStmt(code); frqDraft = d ? JSON.parse(JSON.stringify(d)) : null; frqDirty = false; frqOpen.clear(); } if (v !== 'idx') idxDraft = null; if (v !== 'ord') ordDraft = null; renderFrq(); window.scrollTo(0, 0); }); }
 function renderFrq() {
   const el = $('tabFrq'); if (!el || el.hidden) return;
   if (frqDraft && frqDraft.fp !== curPid) { frqDraft = null; frqDirty = false; frqView = 'stmts'; ordDraft = null; }
   if (frqView === 'stmt' && !frqDraft) frqView = 'stmts';
   renderModBar('frq');
-  const nav = `<div class="frq-nav" role="tablist">${FRQ_VIEWS.map(([k, ic, t]) => `<button type="button" data-fv="${k}" aria-pressed="${frqView === k || (k === 'stmts' && frqView === 'stmt')}"><span>${ic}</span>${t}</button>`).join('')}<span class="sp"></span><span class="frq-proj">${esc(CUR ? CUR.name : '')}</span></div>`;
+  const nav = `<div class="frq-nav" role="tablist"><button type="button" data-hist="-1" title="رجوع" ${frqHi > 0 ? '' : 'disabled'}>→ رجوع</button><button type="button" data-hist="1" title="أمام" ${frqHi < frqHist.length - 1 ? '' : 'disabled'}>أمام ←</button>${FRQ_VIEWS.map(([k, ic, t]) => `<button type="button" data-fv="${k}" aria-pressed="${frqView === k || (k === 'stmts' && frqView === 'stmt')}"><span>${ic}</span>${t}</button>`).join('')}<span class="sp"></span><span class="frq-proj">${esc(CUR ? CUR.name : '')}</span></div>`;
   const body = frqView === 'stmt' ? stmtHTML() : frqView === 'fac' ? facHTML() : frqView === 'idx' ? idxHTML() : frqView === 'ord' ? ordHTML() : stmtsHTML();
   el.innerHTML = nav + (frqCanEdit() ? '' : `<div class="frq-ro">عرض فقط — تعديل المستخلصات للأدمن${frqCanFac() || frqCanIdx() ? '. تقدر تعدّل: ' + [frqCanFac() ? 'معاملات التغير' : '', frqCanIdx() ? 'الأرقام القياسية وأشهر فروق الأسعار' : ''].filter(Boolean).join(' و') : ''}.</div>`) + body;
   if (frqView === 'stmt') {
@@ -3719,7 +3721,7 @@ function stmtHTML() {
   const grp = stmtGroup(S), partsBar = `<div class="frq-parts" role="tablist"><span class="f">أجزاء جاري ${S.no || '—'}:</span>${grp.map((x) => `<button type="button" class="small ${x.code === S.code ? 'on' : ''}" ${x.code === S.code ? 'aria-current="true"' : `data-open="${esc(x.code)}"`}>${x.sup ? 'المكمل ' + x.sup : 'الأساسي'}</button>`).join('')}${frqCanEdit() ? '<button type="button" class="small ghost" data-act="newSup">＋ مكمل (رفع إكسيل)</button>' : ''}</div>`;
   return seq + partsBar + `<div class="frq-head"><div><h2>مستخلص فروق أسعار — جاري <input class="q inl" data-h="no" value="${S.no || ''}" ${ro || S.sup ? 'readonly' : ''} style="width:64px">${S.sup ? ' — المكمل ' + S.sup : ''}</h2>
       <div class="frq-meta">${S.by || S.updatedAt ? stampHTML(null, S.by, S.updatedAt) : ''}<label>شهر الحساب ${monthPick('stmt', S.month, !!ro)}</label>${used.map((o) => `<span class="chip ${dates[o] ? '' : 'bad'}">${esc(o)}: أساس ${ymLabel(dates[o])}</span>`).join('')}</div></div>
-    <div class="acts">${frqCanEdit() ? `<button type="button" class="primary" data-act="saveStmt" ${frqDirty || S.seed ? '' : 'disabled'}>${frqDirty ? 'حفظ التعديلات' : S.seed ? 'حفظ في السحابة' : 'محفوظ ✓'}</button>` : ''}<button type="button" data-act="exportStmt">⬇ تصدير إكسيل</button>${frqCanEdit() ? '<button type="button" data-act="impInto">⬆ استيراد من إكسيل</button><button type="button" class="ghost danger small" data-act="delStmt">حذف</button>' : ''}</div></div>
+    <div class="acts">${frqCanEdit() ? `<button type="button" class="primary" data-act="saveStmt" ${frqDirty || S.seed ? '' : 'disabled'}>${frqDirty ? 'حفظ التعديلات' : S.seed ? 'حفظ في السحابة' : 'محفوظ ✓'}</button>` : ''}<button type="button" data-act="exportStmt">⬇ تصدير إكسيل</button>${frqCanEdit() ? '<button type="button" data-act="fixOrd" title="كل بند ياخد أقدم أمر إسناد بنفس سعره">🔄 إعادة تحديد أوامر الإسناد</button>' : ''}${frqCanEdit() ? '<button type="button" data-act="impInto">⬆ استيراد من إكسيل</button><button type="button" class="ghost danger small" data-act="delStmt">حذف</button>' : ''}</div></div>
     <div class="frq-kpis"><div><span>فروق الأعمال</span><b class="num">${fmt(C.w)}</b></div><div><span>فروق التشوينات</span><b class="num ${C.s < 0 ? 'neg' : ''}">${fmt(C.s)}</b></div><div class="tot"><span>إجمالي فروق الأسعار</span><b class="num">${fmt(C.tot)}</b></div>
       <button type="button" class="kiss ${nErr ? 'err' : nW ? 'warn' : 'ok'}" data-act="togIss"><span>المراجعة</span><b>${nErr ? nErr + ' خطأ' : 'مفيش أخطاء'}${nW ? ' · ' + nW + ' تنبيه' : ''}</b></button></div>
     ${S.seed ? `<div class="frq-prev"><span>المستخلص ده متقري من ملف «${esc(S.src || '')}» ولسه مش محفوظ في السحابة — أول حفظ هيثبته.</span></div>` : ''}${prevBox}
@@ -3902,9 +3904,9 @@ async function orderLabelFor(m) {
 const allMonths = () => [...new Set(Object.values(frqIdx().v).flatMap((r) => Object.keys(r)))].sort();
 async function stmtLinesFrom(P, newO) {
   /* newO (للمكمل): السعر المطابق لشريحة في المقايسة بياخد أقدم أمر ليه نفس السعر (السعر ماتغيرش = نفس الأمر)؛ وإلا بنستنتج الأمر من شهر الأساس في الملف، وإلا أمر المكمل */
-  const lab = {}; if (newO) for (const x of P.lines) { const m = baseMonthOf(x); x._bm = m; if (m && !(m in lab)) lab[m] = await orderLabelFor(m); }
+  const lab = {}; if (newO) for (const x of P.lines) { const m = baseMonthOf(x); x._bm = m; if (m && !(m in lab)) lab[m] = SUP_MONTHS.includes(m) ? (ORDERS.find((o) => frqOrd().dates[o] === m) || null) : null; }
   let linked = 0; const lines = P.lines.map((x) => { let m = matchItem(x.t, x.n, x.d, x.H); if (newO && x.g === 'مستجد' && m && !m.sure) m = null; const it = m ? m.it : null; if (it) linked++;
-    let o; if (newO) { let k = -1; if (it && x.H != null) for (let j = 0; j < 7; j++) if (it.p[j] > 0 && Math.abs(it.p[j] - x.H) < 0.01) { k = j; break; } o = k >= 0 ? it.l[k] : ((x._bm && lab[x._bm]) || newO); } else o = orderFor(it, x.H);
+    let o; if (newO) { let k = -1; if (it && x.H != null) for (let j = 0; j < 7; j++) if (it.p[j] > 0 && Math.abs(it.p[j] - x.H) < 0.01 && SUP_MONTHS.includes(frqOrd().dates[it.l[j]])) { k = j; break; } o = k >= 0 ? it.l[k] : ((x._bm && lab[x._bm]) || newO); } else o = orderFor(it, x.H);
     const L = { c: it ? it.c : null, t: x.t || (it && it.t) || '', n: x.n, d: x.d, u: it ? it.u : '', o, w: x.w, E: x.E, G: x.G, H: x.H, I: x.I, J: x.J, el: x.el, _keep: 1 }; if (x.g) L.g = x.g; if (m && !m.sure) L.lm = 1;
     if (newO && x.op) { const lb = frqOrd().dates[o] || null, eb = {}; x.op.forEach(([n, v]) => { const ms = allMonths().filter((mm) => { const iv = idxVal(n, mm); return iv != null && Math.abs(iv - v) < 0.06; }); const b = ms.includes(lb) ? lb : ms[0]; if (b && b !== lb) eb[n] = b; }); if (Object.keys(eb).length) L.eb = eb; }
     return L; });
@@ -3912,12 +3914,9 @@ async function stmtLinesFrom(P, newO) {
   return { lines, linked, sumO: P.lines.reduce((s, x) => s + x.O, 0) };
 }
 /* أمر إسناد المكمل: اللي تاريخه = شهر الأساس في شيت المكمل، أو أول أمر مالوش تاريخ (بنسجله) */
-async function supOrderFor(P) {
-  const od = frqOrd(), base = P.meta.base; if (!base) return null;
-  let lab = ORDERS.find((o) => od.dates[o] === base); if (lab) return lab;
-  lab = ORDERS.find((o, i) => i > 0 && !od.dates[o]); if (!lab) return null;
-  const D = JSON.parse(JSON.stringify(od)); D.dates[lab] = base; try { await frqSave(D); } catch (e) { return null; } return lab;
-}
+/* المكمل بيشتغل على أمرين بس: الرئيسي (مارس 2023) وبنود مستجدة 1 (مارس 2024) — مفيش إنشاء أو تعديل لتواريخ الأوامر */
+const SUP_MONTHS = ['2023-03', '2024-03'];
+function supOrderFor(P) { const od = frqOrd(); return ORDERS.find((o) => od.dates[o] === '2024-03') || ORDERS[1] || null; }
 /* ملف واحد فيه الأصلي والمكمل: كل شيت بيتحفظ جزء لوحده (الأصلي + المكمل 1 …) */
 async function importStmtBook(f, book, sheets) {
   const mainB = book.find((b) => b.role === 'main'), no = (mainB && (mainB.P.meta.no || mainB.no)) || book[0].no;
@@ -3936,7 +3935,7 @@ async function importStmtBook(f, book, sheets) {
         miss.forEach(([n, m, x]) => { (D.v[n] || (D.v[n] = {}))[m] = x; idxAdded++; }); await frqSave(D); } } } catch (e) { /* الاستيراد يكمل */ }
   const F = JSON.parse(JSON.stringify(frqFac())), _nm = idxNames(); let added = 0; const docs = [];
   for (const b of book) {
-    const R = await stmtLinesFrom(b.P, b.role === 'sup' ? await supOrderFor(b.P) : null), sup = b.role === 'sup' ? b.sup : 0, ex = exAll.find((x) => (x.sup || 0) === sup);
+    const R = await stmtLinesFrom(b.P, b.role === 'sup' ? supOrderFor(b.P) : null), sup = b.role === 'sup' ? b.sup : 0, ex = exAll.find((x) => (x.sup || 0) === sup);
     if (sup && docs.length) { const ML = docs.filter((d) => !d.S.sup).flatMap((d) => d.R.lines), nd = (L) => String(L.d || '').replace(/\s+/g, '').toLowerCase().slice(0, 40);
       R.lines.forEach((L) => { if (L.g !== 'تجاوز' || !nd(L)) return; const m = ML.find((x) => nd(x) === nd(L) && x.w === L.w && String(x.n).trim() === String(L.n).trim()) || ML.find((x) => nd(x) === nd(L) && x.w === L.w);
         if (!m) return; if (m.c) { L.c = m.c; L.t = m.t || L.t; L.u = m.u || L.u; delete L.lm; } else if (m.el && m.el.length) L.el = m.el; }); }
@@ -3960,7 +3959,7 @@ async function importStmtFile(into, opt) {
   if (!into && !(opt && opt.sup) && (book.length > 1 || book.some((b) => b.role === 'sup'))) return importStmtBook(f, book, _sheets);
   if (opt && opt.sup) { const sb = book.find((b) => b.role === 'sup'); if (sb) P = sb.P; }
   if (!P || !P.lines.length) { toast('مالقيتش شيت مستخلص فروق أسعار (عمود «رقم البند» في الصف 4)'); return; }
-  const _R = await stmtLinesFrom(P, opt && opt.sup ? await supOrderFor(P) : null), lines = _R.lines, linked = _R.linked;
+  const _R = await stmtLinesFrom(P, opt && opt.sup ? supOrderFor(P) : null), lines = _R.lines, linked = _R.linked;
   const F = JSON.parse(JSON.stringify(frqFac())); let added = 0;
   const _nm = idxNames(); lines.forEach((L) => { if (L.c && (!F.fx[L.c] || !F.fx[L.c].length) && L.el.length && facSum(L.el) <= FRQ_MAX + 1e-9 && L.el.every((e) => _nm.includes(e[0]))) { F.fx[L.c] = L.el; F.src[L.c] = 'file'; added++; } });
   const sumO = P.lines.reduce((s, x) => s + x.O, 0);
@@ -4285,6 +4284,7 @@ async function importIdxFile() {
 
 function frqClick(ev) {
   const t = ev.target;
+  const hb = t.closest('[data-hist]'); if (hb) { frqNavTo(+hb.dataset.hist); return; }
   const fv = t.closest('[data-fv]'); if (fv) { frqGo(fv.dataset.fv); return; }
   const op = t.closest('[data-open]'); if (op) { frqGo('stmt', op.dataset.open); return; }
   const fo = t.closest('[data-facop]'); if (fo) { openFacEd(fo.dataset.facop); return; }
@@ -4309,6 +4309,7 @@ function frqClick(ev) {
   else if (act === 'syncPrev') { const pc = prevCheck(frqDraft); askConfirm(`تغيير الكمية السابقة ونسبة الصرف السابقة في ${pc.m.size} بند عشان تبقى زي إجماليات جاري ${pc.P.no}؟`, 'مطابقة').then((y) => { if (!y) return; pc.m.forEach((x, i) => { frqDraft.lines[i].E = x.eE; frqDraft.lines[i].I = x.eI; }); frqDirty = true; renderFrq(); }); }
   else if (act === 'saveStmt') { frqSave(frqDraft).then((b) => { frqDraft = JSON.parse(JSON.stringify(b)); frqDirty = false; renderFrq(); toast('اتحفظ المستخلص ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس')); }
   else if (act === 'delStmt') askConfirm(`حذف مستخلص ${stmtName(frqDraft)} نهائياً؟`, 'حذف').then(async (y) => { if (!y) return; try { await frqDel(frqDraft.code); } catch (e) { toast('تعذر الحذف'); return; } frqDirty = false; frqGo('stmts'); toast('اتحذف'); });
+  else if (act === 'fixOrd') { let n = 0; frqDraft.lines.forEach((L) => { const it = L.c ? byCode.get(L.c) : null; if (!frqDraft.sup && (!it || L.H == null || !it.p.some((p, k) => p > 0 && Math.abs(p - L.H) < 0.01))) return; let o = it ? orderFor(it, L.H) : L.o; if (frqDraft.sup) { const od = frqOrd().dates, k = it && L.H != null ? it.p.findIndex((p, j) => p > 0 && Math.abs(p - L.H) < 0.01 && SUP_MONTHS.includes(od[it.l[j]])) : -1; o = k >= 0 ? it.l[k] : (SUP_MONTHS.includes(od[L.o]) ? L.o : supOrderFor()); } if (o && o !== L.o) { L.o = o; n++; } }); if (n) { frqDirty = true; renderFrq(); } toast(n ? `اتحدد أمر الإسناد تاني لـ ${n} بند (أقدم أمر بنفس السعر) — راجع واحفظ` : 'أوامر الإسناد كلها مظبوطة'); }
   else if (act === 'exportStmt') exportStmt(frqDraft);
   else if (act === 'saveFacSeed' && !frqCanFac()) toast('مفيش صلاحية تعديل المعاملات');
   else if ((act === 'saveIdx' || act === 'addMonth' || act === 'addEl' || act === 'impIdx' || act === 'saveOrd') && !frqCanIdx()) toast('مفيش صلاحية تعديل الأرقام القياسية والأشهر');
@@ -4491,7 +4492,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.27-1520';
+const HASR_WEB_VER = '2026.12.27-1650';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
@@ -4568,11 +4569,13 @@ function renderLine() {
     </tbody></table></div>` : '<p class="note">البند مش مربوط ببند في المقايسة، فمفيش أسعار شرايح.</p>'}
 
     <h4 class="lh">معاملات التغير ${L.c ? `<button type="button" class="small" data-facop="${esc(L.c)}">🧩 تعديل المعاملات</button>` : ''}</h4>
+    ${!ro && L.c && r.from === 'file' && L.el && L.el.length ? `<div class="acts"><button type="button" class="small" data-le="adoptel">✅ اعتمد نسب الملف (${L.el.map((e) => esc(e[0]) + ' ' + pctTxt(e[1])).join(' + ')}) كمعاملات للبند</button></div>` : ''}
     <p class="note">${r.from === 'ap' ? 'المعاملات ثابتة للبند في المشروع — أي تعديل بيتطبق على كل المستخلصات.' : r.from === 'file' ? 'البند مالوش معاملات في المقايسة — الحساب ماشي مؤقتاً على النسب اللي كانت في ملف المستخلص.' : 'البند مالوش معاملات.'}</p>
     ${L.el && L.el.length && r.from === 'ap' && !sameEls(L.el, frqFac().fx[L.c]) ? `<div class="frq-prev bad"><span>ملف إكسيل جاري ${S.no} كان حاسب البند ده بنسب تانية: <b>${L.el.map((e) => esc(e[0]) + ' ' + pctTxt(e[1])).join(' + ')}</b>. البرنامج حاسب بمعاملات البند المعتمدة اللي فوق. لو نسب الملف هي الصح اعتمدها، وهتتطبق على كل المستخلصات.</span>${ro ? '' : '<button type="button" class="small" data-le="adoptel">اعتمد نسب الملف للبند</button>'}</div>` : ''}
 
     ${iss.length ? `<h4 class="lh">ملاحظات المراجعة</h4>${iss.map((x) => `<div class="iss ${x.lvl}">${esc(x.msg)}</div>`).join('')}` : ''}
     ${ro ? '' : `<h4 class="lh">الربط بالمقايسة</h4><div class="combo"><input type="text" id="lineRelink" autocomplete="off" placeholder="${L.c ? 'تغيير البند المربوط…' : 'اربط ببند من المقايسة…'}" role="combobox" aria-expanded="false"><ul class="pop" id="lineRelinkPop" role="listbox" hidden></ul></div>
+    ${!L.c && isAdmin ? '<div class="acts"><button type="button" class="small" data-le="addcat">➕ إضافة البند للمقايسة وربطه</button></div>' : ''}
     <div class="acts"><label class="sm">النوع <select data-le-w><option value="w" ${L.w !== 's' ? 'selected' : ''}>أعمال</option><option value="s" ${L.w === 's' ? 'selected' : ''}>تشوينات</option></select></label><span class="sp"></span><button type="button" class="ghost danger small" data-le="del">حذف البند من المستخلص</button></div>`}
   </div>
   <div class="sh-foot"><button type="button" ${prevI == null ? 'disabled' : ''} data-le-go="${prevI}">→ البند السابق</button><button type="button" ${nextI == null ? 'disabled' : ''} data-le-go="${nextI}">البند التالي ←</button><span class="sp"></span>${!ro && frqDirty ? '<span class="unsaved">فيه تعديلات — احفظ المستخلص</span><button type="button" class="primary" data-le="save">حفظ</button>' : ''}<button type="button" data-le="close">إغلاق</button></div>`;
@@ -4599,6 +4602,7 @@ $('lineEd').addEventListener('click', (ev) => {
   const pp = t.closest('[data-le-p]'); if (pp) { const it = byCode.get(L.c), k = +pp.dataset.leP; L.H = it.p[k]; L.o = it.l[k]; frqDirty = true; renderLine(); return; }
   const b = t.closest('[data-le]'); if (!b) return; const k = b.dataset.le;
   if (k === 'close') closeLine();
+  else if (k === 'addcat') { if (!isAdmin) { toast('الإضافة للأدمن بس'); return; } askConfirm(`إضافة البند ${L.n || ''} كبند جديد في المقايسة (بسعره وكميته من المستخلص) وربطه؟ بعدها تضيف له معاملات التغير.`, 'إضافة').then(async (y) => { if (!y) return; const code = nextCode(), DL = DEFAULT_L(), kk = Math.max(0, DL.findIndex((o, j) => j < NT() && o === L.o)), q = Array(7).fill(0), p = Array(7).fill(0); q[kk] = Math.max(+L.G || 0, 1); p[kk] = +L.H || 0; const t = L.t || catType || 'اعتيادي', body = withPid({ code, s: t, t, n: L.n || '', u: L.u || '', d: L.d || '', q, p, l: DL.slice(), f: Array(7).fill(1), cb: null, custom: true, hidden: false, updatedAt: new Date().toISOString() }); try { await store.setCat(docId(curPid, code), body); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; } cat.set(dk(curPid, code), body); stale = true; try { renderAll(); } catch (e) { } L.c = code; delete L.lm; frqDirty = true; renderLine(); toast('اتضاف البند ' + code + ' واتربط — ضيف له معاملات التغير'); }); }
   else if (k === 'adoptel') { { const nm = idxNames(), bad = (L.el || []).filter((e) => !nm.includes(e[0])).map((e) => e[0]); if (bad.length) { toast('عنصر مش موجود في الأرقام القياسية: ' + bad.join('، ') + ' — ضيفه من هناك الأول'); return; } if (!frqCanFac()) { toast('مفيش صلاحية تعديل المعاملات'); return; } } askConfirm(`اعتماد نسب الملف كمعاملات ثابتة للبند ${L.c}؟ هتتطبق على كل المستخلصات.`, 'اعتماد').then(async (y) => { if (!y) return; const F = JSON.parse(JSON.stringify(frqFac())); F.fx[L.c] = JSON.parse(JSON.stringify(L.el)); F.src[L.c] = 'ok'; if (F.alt) delete F.alt[L.c]; try { await frqSave(F); } catch (e) { toast('تعذر الحفظ — الصلاحية للأدمن بس'); return; } renderLine(); toast('اتعتمدت نسب الملف للبند ✓'); }); }
   else if (k === 'syncp') { const x = prevCheck(frqDraft).m.get(frqLi); if (x) { L.E = x.eE; L.I = x.eI; frqDirty = true; renderLine(); } }
   else if (k === 'save') frqSave(frqDraft).then((bb) => { frqDraft = JSON.parse(JSON.stringify(bb)); frqDirty = false; renderLine(); toast('اتحفظ المستخلص ✓'); }).catch(() => toast('تعذر الحفظ — الصلاحية للأدمن بس'));
