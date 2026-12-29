@@ -3122,7 +3122,7 @@ function openBoq(code) {
       <tr class="tot"><td data-l="" class="hd">الإجمالي</td><td data-l=""></td><td data-l=""></td><td class="num" data-l="الكمية">${fmtQ(tq)}</td><td data-l=""></td>${hasF ? '<td data-l=""></td>' : ''}<td class="num" data-l="القيمة"><b>${fmt(tv)}</b></td></tr>
       </tbody></table></div>
     </div>
-    <div class="sh-foot">${goFrq ? '<button type="button" class="primary" data-bq="fac">معاملات التغير وفروق الأسعار</button>' : ''}${goHasr ? '<button type="button" data-bq="hasr">فتح في الحصر</button>' : ''}<span class="grow"></span><button type="button" data-bq="close">إغلاق</button></div>`;
+    <div class="sh-foot">${isAdmin ? '<button type="button" data-bq="edit">✏️ تعديل البند (البيان / الكمية / السعر)</button>' : ''}${goFrq ? '<button type="button" class="primary" data-bq="fac">معاملات التغير وفروق الأسعار</button>' : ''}${goHasr ? '<button type="button" data-bq="hasr">فتح في الحصر</button>' : ''}<span class="grow"></span><button type="button" data-bq="close">إغلاق</button></div>`;
   $('overlay9').hidden = false; document.body.style.overflow = 'hidden'; $('boqEd').scrollTop = 0;
 }
 function closeBoq() { $('overlay9').hidden = true; document.body.style.overflow = ''; }
@@ -3130,7 +3130,7 @@ $('overlay9').addEventListener('click', (ev) => {
   if (ev.target.id === 'overlay9') return closeBoq();
   const b = ev.target.closest('[data-bq]'); if (!b) return; const code = ($('boqTtl') || {}).textContent;
   closeBoq();
-  if (b.dataset.bq === 'fac') { applyTab('frq'); openFacEd(code); } else if (b.dataset.bq === 'hasr') openSheet(code);
+  if (b.dataset.bq === 'fac') { applyTab('frq'); openFacEd(code); } else if (b.dataset.bq === 'hasr') openSheet(code); else if (b.dataset.bq === 'edit') openEditor(code);
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('overlay9').hidden) closeBoq(); });
 
@@ -4593,7 +4593,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.29-1755';
+const HASR_WEB_VER = '2026.12.29-1810';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
