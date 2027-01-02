@@ -2180,8 +2180,9 @@ function fromJSONItems(text) {
   const seen = new Set(), out = []; let k = 0;
   arr.forEach((x) => { const d = String(x.d || x.desc || '').trim(); if (!d) return; k++; let code = String(x.c || x.code || '').replace(/\s+/g, '-'); if (!/^[A-Za-z0-9_.\-]+$/.test(code)) code = 'B-' + String(k).padStart(3, '0'); let c0 = code, z = 1; while (seen.has(code)) code = c0 + '-' + (++z); seen.add(code);
     const arr7 = (v) => { const a = Array.isArray(v) ? v.map((n) => +n || 0) : [+v || 0]; while (a.length < 7) a.push(0); return a.slice(0, 7); }; const t = String(x.t || x.type || 'عام');
-    out.push({ c: code, s: t, n: String(x.n || x.no || k), d, u: String(x.u || x.unit || 'عدد'), t, q: arr7(x.q), p: arr7(x.p), l: Array(7).fill(ORDERS[0] || ''), f: Array(7).fill(1) }); });
-  return { items: out, groups: Array.isArray(j) ? null : j.groups || null, locs: Array.isArray(j) ? null : j.locs || null };
+    const ol = Array.isArray(x.lo) ? arr7(x.lo).map((ix) => { const O = (Array.isArray(j.orders) && j.orders.length ? j.orders : ORDERS); return O[Math.min(Math.max(ix | 0, 0), O.length - 1)] || ORDERS[0] || ''; }) : Array(7).fill(ORDERS[0] || '');
+    out.push({ c: code, s: t, n: String(x.n || x.no || k), d, u: String(x.u || x.unit || 'عدد'), t, q: arr7(x.q), p: arr7(x.p), l: ol, f: Array(7).fill(1) }); });
+  return { tiers: Array.isArray(j.tiers) ? j.tiers : null, orders: Array.isArray(j.orders) ? j.orders : null, ntiers: +j.ntiers || null, items: out, groups: Array.isArray(j) ? null : j.groups || null, locs: Array.isArray(j) ? null : j.locs || null };
 }
 function renderImport(el) {
   const im = pe.imp || (pe.imp = { text: '', rows: [], sheets: [], mode: 'add', sect: true, msg: '' }), has = im.rows.length > 0 || im.json;
@@ -2227,6 +2228,7 @@ async function peDoImport() {
     const olds = [...cat.values()].filter((o) => o.chunk === curPid); let seq = 0;
     if (im.mode === 'replace') { for (const o of olds) { await store.delCat(o.code); cat.delete(o.code); } } else seq = olds.reduce((m, o) => Math.max(m, (o.seq || 0) + 1), 0);
     for (let i = 0; i < items.length; i += 80) { const doc = { code: `PBOQ-${curPid}-${seq}`, chunk: curPid, seq, items: items.slice(i, i + 80) }; await store.setCat(doc.code, doc); cat.set(doc.code, doc); seq++; }
+    if (im.json && im.json.tiers && im.json.orders && curPid !== 'sd' && !olds.length) { const pd0 = Object.assign({ code: 'PROJ-' + curPid, proj: curPid, name: CUR.name, groups: CUR.groups, locs: CUR.locs }, cat.get('PROJ-' + curPid) || {}, { tiers: im.json.tiers.slice(), orders: im.json.orders.slice(), ntiers: im.json.ntiers || im.json.tiers.length, updatedAt: new Date().toISOString() }); await store.setCat('PROJ-' + curPid, pd0); cat.set('PROJ-' + curPid, pd0); }
     if (im.json && (im.json.groups || im.json.locs)) { const pd = Object.assign({}, cat.get('PROJ-' + curPid) || { code: 'PROJ-' + curPid, proj: curPid, name: CUR.name, tiers: CUR.tiers, orders: CUR.orders, ntiers: CUR.ntiers, groups: [], locs: [] });
       const gid = {}; pd.groups = pd.groups.slice(); (im.json.groups || []).forEach((n) => { const nm = typeof n === 'string' ? n : n.n; let g = pd.groups.find((x) => x.n === nm); if (!g) { g = { id: rid('g'), n: nm }; pd.groups.push(g); } gid[nm] = g.id; });
       pd.locs = pd.locs.slice(); (im.json.locs || []).forEach((l) => { const nm = typeof l === 'string' ? l : l.n, gn = typeof l === 'string' ? null : l.g; if (pd.locs.some((x) => x.n === nm)) return; let g = gn && gid[gn] ? gid[gn] : pd.groups[0] ? pd.groups[0].id : null; if (!g) { g = rid('g'); pd.groups.push({ id: g, n: 'عام' }); } pd.locs.push({ id: rid('l'), n: nm, g }); });
@@ -4605,7 +4607,7 @@ function frqFacCell(code) {
 ['catList', 'sheet', 'boqEd'].forEach((id) => $(id).addEventListener('click', (ev) => { const b = ev.target.closest('[data-facq]'); if (!b) return; ev.stopPropagation(); ev.preventDefault(); openFacEd(b.dataset.facq); }, true));
 
 /* ---------- رقم النسخة ---------- */
-const HASR_WEB_VER = '2026.12.29-1930';
+const HASR_WEB_VER = '2027.01.02-1300';
 /* زرار «تحديث البرنامج»: بيشوف آخر إصدار منشور ويحمّله */
 async function appUpdate() {
   const RAW = 'https://raw.githubusercontent.com/techalalamia-jpg/claude/main/hasr-desktop/app/index.html', REL = 'https://github.com/techalalamia-jpg/claude/releases';
